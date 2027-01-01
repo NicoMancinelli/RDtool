@@ -28,7 +28,7 @@ Real-Debrid Suite turns any webpage into a Real-Debrid workstation. When the pag
 
 ## Privacy
 
-Your Real-Debrid API token is stored **locally in your browser** via `GM_setValue` (Tampermonkey/Violentmonkey storage). It is sent only to `real-debrid.com` when the script calls the Real-Debrid API. Update checks fetch the public userscript from GitHub. RDtool does not phone home, collect analytics, or transmit your key to third parties.
+Your Real-Debrid API token is stored **locally in your browser** via `GM_setValue` (Tampermonkey/Violentmonkey storage). It is sent only to `api.real-debrid.com` for Real-Debrid API requests. Update checks fetch the public userscript from GitHub. The script requests a wildcard cross-origin permission because a `.torrent` or subtitle file may be hosted anywhere; such fetches occur only after an explicit user action, accept only `http`/`https` URLs, and never include your API token. RDtool does not phone home, collect analytics, or transmit your key to third parties.
 
 ## Compatible Browsers
 

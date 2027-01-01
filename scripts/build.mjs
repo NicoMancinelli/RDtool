@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'fs';
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, renameSync, rmSync } from 'fs';
+import { spawnSync } from 'child_process';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 
@@ -11,6 +12,7 @@ const modulesDir = join(srcDir, 'modules');
 const configPath = join(modulesDir, '01-config.js');
 const headerPath = join(srcDir, 'userscript-header.txt');
 const pkgPath = join(root, 'package.json');
+const lockPath = join(root, 'package-lock.json');
 
 const MODULE_ORDER = [
     '01-config.js',
@@ -39,8 +41,8 @@ const MODULE_ORDER = [
 function readConfigVersion() {
     const configText = readFileSync(configPath, 'utf8');
     const match = configText.match(/VERSION:\s*['"]([^'"]+)['"]/);
-    if (!match) {
-        console.error('Could not read VERSION from 01-config.js');
+    if (!match || !/^\d+\.\d+(?:\.\d+)?$/.test(match?.[1])) {
+        console.error('01-config.js VERSION must be numeric MAJOR.MINOR or MAJOR.MINOR.PATCH');
         process.exit(1);
     }
     return match[1];
@@ -54,13 +56,32 @@ function syncUserscriptHeaderVersion(header, version) {
     return header.replace(/^(\/\/ @version\s+).+$/m, `$1${version}`);
 }
 
-function syncPackageJsonVersion(version) {
+function syncPackageMetadataVersion(version) {
     const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
     const semver = /^\d+\.\d+$/.test(version) ? `${version}.0` : version;
-    if (pkg.version === semver) return;
-    pkg.version = semver;
-    writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
-    console.log(`Synced package.json version to ${semver}`);
+    if (pkg.version !== semver) {
+        pkg.version = semver;
+        writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
+        console.log(`Synced package.json version to ${semver}`);
+    }
+
+    // Keep npm's root package metadata in lockstep. A stale root lockfile
+    // version makes release artifacts harder to audit and can make npm reject
+    // installs in stricter environments.
+    const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
+    let lockChanged = false;
+    if (lock.version !== semver) {
+        lock.version = semver;
+        lockChanged = true;
+    }
+    if (lock.packages?.[''] && lock.packages[''].version !== semver) {
+        lock.packages[''].version = semver;
+        lockChanged = true;
+    }
+    if (lockChanged) {
+        writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
+        console.log(`Synced package-lock.json version to ${semver}`);
+    }
 }
 
 function collectModules() {
@@ -90,20 +111,36 @@ function collectModules() {
 mkdirSync(distDir, { recursive: true });
 
 const version = readConfigVersion();
-syncPackageJsonVersion(version);
-
 let header = readFileSync(headerPath, 'utf8');
 header = syncUserscriptHeaderVersion(header, version);
-writeFileSync(headerPath, header);
 const css = readFileSync(join(srcDir, 'styles.css'), 'utf8');
 
 const modules = collectModules();
-const styleBlock = `// --- Step 1: CSS via GM_addStyle ---\nGM_addStyle(\`${css}\`);\n`;
+// JSON.stringify produces a valid JavaScript string for every CSS character
+// (including backticks and `${...}`), avoiding a malformed release bundle.
+const styleBlock = `// --- Step 1: CSS via GM_addStyle ---\nGM_addStyle(${JSON.stringify(css)});\n`;
 const body = modules.map((f) => readFileSync(join(modulesDir, f), 'utf8')).join('\n\n');
 const iife = `(function() {\n'use strict';\n\n${styleBlock}\n${body}\n})();\n`;
 
 const outfile = join(distDir, 'real-debrid-suite.user.js');
-writeFileSync(outfile, header + '\n\n' + iife);
+const temporaryOutfile = outfile + '.tmp.js';
+writeFileSync(temporaryOutfile, header + '\n\n' + iife);
+
+// Never replace the installable bundle with code Node cannot parse. This is a
+// release-integrity check, not a runtime dependency on Node.
+const syntaxCheck = spawnSync(process.execPath, ['--check', temporaryOutfile], { encoding: 'utf8' });
+if (syntaxCheck.status !== 0) {
+    rmSync(temporaryOutfile, { force: true });
+    console.error(syntaxCheck.stderr || 'Generated bundle failed syntax validation');
+    process.exit(1);
+}
+renameSync(temporaryOutfile, outfile);
+
+// Only persist metadata after the complete generated bundle has parsed. A
+// syntax error in a module must not leave a failed build with unrelated
+// version/header changes staged for release.
+writeFileSync(headerPath, header);
+syncPackageMetadataVersion(version);
 
 const size = Math.round(readFileSync(outfile, 'utf8').length / 1024);
 console.log(`Built ${outfile} (${size} KB, ${modules.length} modules)`);

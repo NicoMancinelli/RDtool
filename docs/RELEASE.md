@@ -13,9 +13,9 @@ GitHub tags follow `v<version>` (e.g. `v41.8`, historical: `v42.0`).
    automatically; never hand-edit those two.
 2. **CHANGELOG.md** — add a section under `[Unreleased]` following Keep a
    Changelog; move it to the new version with today's date.
-3. **Gates** — all three must pass clean:
+3. **Gates** — all five must pass clean:
    ```bash
-   npm run lint && npm test && npm run build
+   npm ci && npm audit --audit-level=high && npm run lint && npm test && npm run build
    ```
    Known-benign noise: jsdom prints
    `Not implemented: HTMLMediaElement.prototype.pause/load` during media
@@ -23,7 +23,9 @@ GitHub tags follow `v<version>` (e.g. `v41.8`, historical: `v42.0`).
 4. **Commit dist** — `dist/real-debrid-suite.user.js` is committed and must be
    rebuilt with the release (`git status` must be clean after build). CI and
    the in-app updater both read the blob on `main`.
-5. Verify `dist/` version header matches `Config.VERSION`.
+5. Verify `dist/` version header matches `Config.VERSION`, and that
+   `package.json` and `package-lock.json` have the matching semver version
+   (`X.Y.0` for userscript version `X.Y`). The build performs this sync.
 
 ## Shipping
 

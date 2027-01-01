@@ -62,8 +62,19 @@
     State.apiKey = Config.getKey();
     State.isMobile = Config.isMobile;
 
-    // Validate and load settings
-    const savedSettings = JSON.parse(GM_getValue('rd_settings', '{}'));
+    // A malformed value in userscript storage must not prevent the whole
+    // dashboard from loading. This can happen after a manual backup restore or
+    // an interrupted userscript-manager write.
+    let savedSettings = {};
+    try {
+        const storedSettings = JSON.parse(GM_getValue('rd_settings', '{}'));
+        savedSettings = storedSettings && typeof storedSettings === 'object' && !Array.isArray(storedSettings)
+            ? storedSettings
+            : {};
+    } catch (_) {
+        // Keep the corrupt value untouched; migrateSettings supplies defaults
+        // and the next normal settings save will replace it safely.
+    }
     State.settings = migrateSettings(savedSettings);
 
     if (State.settings.rememberLastTab) {
@@ -80,7 +91,10 @@
     } catch(e) { State.linkHistory = []; }
 
     // Load dynamic hosts
-    try { State.dynamicHosts = JSON.parse(GM_getValue('rd_dynamic_hosts', '[]')); } catch(e) { State.dynamicHosts = []; }
+    try {
+        const savedHosts = JSON.parse(GM_getValue('rd_dynamic_hosts', '[]'));
+        State.dynamicHosts = Array.isArray(savedHosts) ? savedHosts.filter(h => typeof h === 'string') : [];
+    } catch(e) { State.dynamicHosts = []; }
     const savedHostsAt = parseInt(GM_getValue('rd_hosts_updated_at', '0'), 10);
     if (savedHostsAt > 0) State.hostsUpdatedAt = savedHostsAt;
 

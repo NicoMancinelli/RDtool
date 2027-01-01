@@ -3,24 +3,62 @@ const Scanner = {
     _scanTimer: null,
     _pageRefreshTimer: null,
     _observer: null,
+    _navigationPoll: null,
+    _onNavigation: null,
+    _visibilityHandler: null,
+    _selectionChangeHandler: null,
+    _selectionClickHandler: null,
+    _selectionTimer: null,
+    _historyHooks: null,
     _linksScannedThisPass: 0,
     _HOST_RE: /^(?:https?|magnet):\/\/([^/]+)/i,
     _hostDlCheckToken: 0,
     _hostDlCheckUrl: '',
     _selectedHostDlUrl: null,
 
-    // Releases the MutationObserver. Currently a no-op at runtime (Tampermonkey
-    // owns the page lifecycle), but exposed for future HMR / SPA-unmount paths.
+    // Releases page-lifetime work installed by init(). This makes reinitializing
+    // the script safe in test harnesses and on pages that hot-reload it.
     destroy() {
         if (this._observer) {
             this._observer.disconnect();
             this._observer = null;
         }
         if (this._scanTimer) { clearTimeout(this._scanTimer); this._scanTimer = null; }
+        if (this._pageRefreshTimer) { clearTimeout(this._pageRefreshTimer); this._pageRefreshTimer = null; }
+        if (this._selectionTimer) { clearTimeout(this._selectionTimer); this._selectionTimer = null; }
+        if (State.cacheCheckTimer) { clearTimeout(State.cacheCheckTimer); State.cacheCheckTimer = null; }
+        if (this._navigationPoll) { clearInterval(this._navigationPoll); this._navigationPoll = null; }
+        if (this._onNavigation) {
+            window.removeEventListener('popstate', this._onNavigation);
+            window.removeEventListener('hashchange', this._onNavigation);
+            this._onNavigation = null;
+        }
+        if (this._visibilityHandler) {
+            document.removeEventListener('visibilitychange', this._visibilityHandler);
+            this._visibilityHandler = null;
+        }
+        if (this._selectionChangeHandler) {
+            document.removeEventListener('selectionchange', this._selectionChangeHandler);
+            this._selectionChangeHandler = null;
+        }
+        if (this._selectionClickHandler) {
+            document.removeEventListener('click', this._selectionClickHandler);
+            this._selectionClickHandler = null;
+        }
+        if (this._historyHooks) {
+            const { pushState, replaceState, wrappedPushState, wrappedReplaceState } = this._historyHooks;
+            // Do not clobber a later wrapper installed by the host page.
+            if (history.pushState === wrappedPushState) history.pushState = pushState;
+            if (history.replaceState === wrappedReplaceState) history.replaceState = replaceState;
+            this._historyHooks = null;
+        }
     },
 
     init() {
         if (!State.apiKey) return;
+        // init can be called again by a test harness or an SPA integration.
+        // Tear down the previous generation before registering replacements.
+        this.destroy();
 
         // Fetch hosts (parallel — independent calls, no data dependency)
         const useApiRegex = State.settings.useApiHostRegex;
@@ -66,19 +104,21 @@ const Scanner = {
         // paired with destroy() for symmetry. Currently never destroyed (Tampermonkey
         // owns the page lifecycle), but the ref is kept so a future HMR / SPA
         // route-switch path can disconnect without re-grepping — see HER-117.
-        this._observer = new MutationObserver(() => {
-            if (document.hidden) return;
-            clearTimeout(this._scanTimer);
-            this._scanTimer = setTimeout(() => this.scanPage(), 300);
-        });
+        this._observer = new MutationObserver((mutations) => this._handleMutations(mutations));
         if (document.body) {
-            this._observer.observe(document.body, { childList: true, subtree: true });
+            this._observer.observe(document.body, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ['href']
+            });
         }
 
         // SPA navigation detection — history monkey-patch can throw on
         // restricted / opaque origins; fall back to polling alone.
         State.lastUrl = location.href;
         const onNav = () => {
+            if (document.hidden) return;
             if (location.href === State.lastUrl) return;
             State.lastUrl = location.href;
             State.scannedLinksMap.clear();
@@ -87,23 +127,42 @@ const Scanner = {
             Scanner._selectedHostDlUrl = null;
             document.querySelectorAll('.rd-inline-icon').forEach(el => el.remove());
             document.querySelectorAll('.rd-processed').forEach(el => el.classList.remove('rd-processed'));
+            document.querySelectorAll('[data-rd-scanned]').forEach(el => el.removeAttribute('data-rd-scanned'));
             Scanner.removePageActionBar();
             UI.updateBadge(0);
             UI.updateFabVisibility();
             this.scanPage();
             this._updatePageActionBar();
         };
+        this._onNavigation = onNav;
         window.addEventListener('popstate', onNav);
         window.addEventListener('hashchange', onNav);
         try {
             const origPush = history.pushState;
             const origReplace = history.replaceState;
-            history.pushState = function() { origPush.apply(this, arguments); onNav(); };
-            history.replaceState = function() { origReplace.apply(this, arguments); onNav(); };
+            const wrappedPushState = function() { origPush.apply(this, arguments); onNav(); };
+            const wrappedReplaceState = function() { origReplace.apply(this, arguments); onNav(); };
+            history.pushState = wrappedPushState;
+            history.replaceState = wrappedReplaceState;
+            this._historyHooks = { pushState: origPush, replaceState: origReplace, wrappedPushState, wrappedReplaceState };
         } catch (e) {
             console.warn('[RD Suite] SPA history hooks unavailable:', e);
         }
-        setInterval(onNav, 2000);
+        this._navigationPoll = setInterval(onNav, 2000);
+
+        // Mutations received while hidden are intentionally ignored to avoid
+        // background DOM work. Catch up once on return instead of waiting for
+        // the next page mutation (which may never happen on static pages).
+        this._visibilityHandler = () => {
+            if (document.hidden) {
+                if (this._scanTimer) { clearTimeout(this._scanTimer); this._scanTimer = null; }
+                return;
+            }
+            onNav();
+            this.scanPage();
+            this._updatePageActionBar();
+        };
+        document.addEventListener('visibilitychange', this._visibilityHandler);
 
         // Initial scan
         this.scanPage();
@@ -114,6 +173,7 @@ const Scanner = {
     },
 
     scanPage() {
+        if (document.hidden) return;
         this._scanDocument(document);
         // Deep scan iframes if enabled
         if (State.settings.deepScan) {
@@ -130,7 +190,11 @@ const Scanner = {
         let newFound = false;
         const maxPerPass = Math.max(20, parseInt(State.settings.maxLinksPerScan, 10) || 150);
         this._linksScannedThisPass = 0;
-        const links = doc.querySelectorAll('a:not(.rd-processed)');
+        // Mark every inspected anchor, including irrelevant links. Previously
+        // a page with many ordinary navigation links re-scanned the same first
+        // `maxLinksPerScan` anchors after every mutation and could never reach
+        // a supported link later in the document.
+        const links = doc.querySelectorAll('a:not([data-rd-scanned])');
         let pageUrlNoHash = '';
         try {
             pageUrlNoHash = ((doc.defaultView || window).location.href || '').split('#')[0];
@@ -139,6 +203,7 @@ const Scanner = {
             if (this._linksScannedThisPass >= maxPerPass) break;
             const link = links[i];
             this._linksScannedThisPass++;
+            link.dataset.rdScanned = 'true';
 
             // Use the raw attribute — link.href resolves "#" to the current
             // page URL, which on host file pages matches /file/… and paints ⚡
@@ -233,6 +298,39 @@ const Scanner = {
                 this._pageRefreshTimer = setTimeout(() => Tabs.Page.refresh(), 400);
             }
         }
+        // Continue a capped pass in small slices. This both finds links beyond
+        // a large page's navigation chrome and yields between slices so the
+        // scanner does not monopolize the main thread.
+        if (this._linksScannedThisPass >= maxPerPass && links.length > this._linksScannedThisPass) {
+            this._scheduleScan(50);
+        }
+    },
+
+    _scheduleScan(delay = 300) {
+        if (document.hidden) return;
+        if (this._scanTimer) clearTimeout(this._scanTimer);
+        this._scanTimer = setTimeout(() => {
+            this._scanTimer = null;
+            if (!document.hidden) this.scanPage();
+        }, delay);
+    },
+
+    _handleMutations(mutations) {
+        if (document.hidden) return;
+        // SPAs commonly recycle anchors and update just href. Re-open an
+        // inspected anchor in that case so it can be classified against its
+        // new destination rather than remaining permanently skipped.
+        for (const mutation of mutations) {
+            if (mutation.type !== 'attributes' || mutation.attributeName !== 'href') continue;
+            const link = mutation.target;
+            if (link && link.tagName === 'A') {
+                link.removeAttribute('data-rd-scanned');
+                link.classList.remove('rd-processed');
+                const icon = link.nextElementSibling;
+                if (icon && icon.classList.contains('rd-inline-icon')) icon.remove();
+            }
+        }
+            this._scheduleScan(300);
     },
 
     /** Current page URL without hash fragment. */
@@ -694,11 +792,10 @@ const Scanner = {
     },
 
     _initSelectionTooltip() {
-        let selTimer;
-        document.addEventListener('selectionchange', () => {
+        this._selectionChangeHandler = () => {
             if (!State.apiKey) return;
-            clearTimeout(selTimer);
-            selTimer = setTimeout(() => {
+            clearTimeout(this._selectionTimer);
+            this._selectionTimer = setTimeout(() => {
             const sel = window.getSelection();
             const rawText = (sel.toString() || '').trim();
             const decoded = decodeBase64Heuristic(rawText);
@@ -717,10 +814,11 @@ const Scanner = {
                 selTooltip.classList.remove('show');
             }
             }, 150);
-        });
+        };
+        document.addEventListener('selectionchange', this._selectionChangeHandler);
 
         // Click handler for selection tooltip
-        document.addEventListener('click', (e) => {
+        this._selectionClickHandler = (e) => {
             const selTooltip = document.getElementById('rd-sel-tooltip');
             if (selTooltip && e.target.closest('#rd-sel-tooltip')) {
                 const content = selTooltip.dataset.content;
@@ -729,6 +827,7 @@ const Scanner = {
                     selTooltip.classList.remove('show');
                 }
             }
-        });
+        };
+        document.addEventListener('click', this._selectionClickHandler);
     }
 };

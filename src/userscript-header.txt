@@ -15,14 +15,11 @@
 // @grant        GM_setClipboard
 // @grant        GM_addStyle
 // @grant        GM_notification
-// @grant        GM.setValue
-// @grant        GM.getValue
 // @grant        GM_setValue
 // @grant        GM_getValue
 // @grant        GM_openInTab
 // @connect      real-debrid.com
 // @connect      github.com
 // @connect      *
-// @sandbox      raw
 // @run-at       document-end
 // ==/UserScript==

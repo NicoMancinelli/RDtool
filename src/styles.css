@@ -152,6 +152,9 @@
             border-radius: 6px;
             transition: all 0.2s ease;
             user-select: none;
+            border: 0;
+            background: transparent;
+            font-family: inherit;
         }
         .rd-tab:hover {
             background: rgba(255, 255, 255, 0.06);
@@ -925,6 +928,9 @@
             font-size: 13px;
             transition: background 0.2s ease;
             border: 1px solid var(--rd-glass-border);
+            color: inherit;
+            font-family: inherit;
+            padding: 0;
         }
         .rd-media-btn:hover {
             background: var(--rd-bg-glass-hover);

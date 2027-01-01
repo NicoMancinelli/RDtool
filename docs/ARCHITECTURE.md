@@ -37,12 +37,17 @@ src/
    A source guard in `tests/ui-jsdom-dom-icons.test.mjs` enforces this.
 3. **API failures are typed.** Every rejected request resolves
    `{ ok:false, error:<short>, errorType:<category> }` with categories
-   `auth | rate_limit | server | http | network | parse | nokey | file`.
+   `auth | rate_limit | server | http | network | timeout | parse | nokey | file`.
    User-visible messages go through `API.describeError(res, fallback)` so the
    same failure always produces the same sentence.
 4. **Blob/object URL lifecycle belongs to the owner module.** Media registers
    every URL it creates (including subtitle blobs via `Subtitles.loadTrack`) in
    `Media._objectUrls`; `Media.close()` revokes them all.
+5. **Treat persisted and API-supplied URLs as untrusted at browser/privileged
+   sinks.** `isSafeRemoteUrl` permits only `http`/`https`; history imports and
+   remote torrent/subtitle fetches use it before navigation or `GM_xmlhttpRequest`.
+   The `@connect *` grant is required for user-selected hosts, never for bearer
+   token API calls (which stay pinned to `api.real-debrid.com`).
 
 ## Data flow: scan → resolve → consume
 

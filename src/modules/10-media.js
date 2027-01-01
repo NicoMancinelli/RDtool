@@ -5,9 +5,11 @@ const Media = {
     _keyHandler: null,
     _dragMoveHandler: null,
     _dragUpHandler: null,
+    _sessionId: 0,
 
     open(url, filename, playlist = null, mode = 'direct', subtitles = null) {
         this.close();
+        const sessionId = ++this._sessionId;
 
         this._playlist = playlist;
         this._playlistIndex = 0;
@@ -27,15 +29,15 @@ const Media = {
         // Playlist prev/next
         if (playlist && playlist.length > 1) {
             controls.append(
-                DOM.create('span', { className: 'rd-media-btn', textContent: '\u23EE', title: 'Previous', onClick: () => this._playlistPrev() }),
-                DOM.create('span', { className: 'rd-media-btn', textContent: '\u23ED', title: 'Next', onClick: () => this._playlistNext() })
+                DOM.create('button', { type: 'button', className: 'rd-media-btn', textContent: '\u23EE', 'aria-label': 'Previous item', title: 'Previous', onClick: () => this._playlistPrev() }),
+                DOM.create('button', { type: 'button', className: 'rd-media-btn', textContent: '\u23ED', 'aria-label': 'Next item', title: 'Next', onClick: () => this._playlistNext() })
             );
         }
 
         // PiP button (video only)
         if (isVideo && document.pictureInPictureEnabled) {
-            controls.append(DOM.create('span', {
-                className: 'rd-media-btn', id: 'rd-media-pip', textContent: '\u23CF\uFE0F', title: 'PiP',
+            controls.append(DOM.create('button', {
+                type: 'button', className: 'rd-media-btn', id: 'rd-media-pip', textContent: '\u23CF\uFE0F', 'aria-label': 'Picture in picture', title: 'PiP',
                 onClick: async () => {
                     const vid = document.getElementById('rd-cinema-player');
                     if (!vid) return;
@@ -47,8 +49,8 @@ const Media = {
 
         // Subtitles toggle (video only, shown once tracks finish loading)
         const ccBtn = (isVideo && this._subtitles.length)
-            ? DOM.create('span', {
-                className: 'rd-media-btn', id: 'rd-media-cc', textContent: 'CC',
+            ? DOM.create('button', {
+                type: 'button', className: 'rd-media-btn', id: 'rd-media-cc', textContent: 'CC', 'aria-label': 'Toggle subtitles',
                 style: 'display:none; font-size:10px; font-weight:bold;',
                 onClick: () => this._cycleSubtitles(document.getElementById('rd-cinema-player'))
             })
@@ -56,8 +58,8 @@ const Media = {
         if (ccBtn) controls.append(ccBtn);
 
         // Fullscreen toggle
-        const maxBtn = DOM.create('span', {
-            className: 'rd-media-btn', id: 'rd-media-max', textContent: '\u{1F5D4}', title: 'Fullscreen',
+        const maxBtn = DOM.create('button', {
+            type: 'button', className: 'rd-media-btn', id: 'rd-media-max', textContent: '\u{1F5D4}', 'aria-label': 'Toggle fullscreen', title: 'Fullscreen',
             onClick: () => {
                 win.classList.toggle('rd-fullscreen');
                 maxBtn.textContent = win.classList.contains('rd-fullscreen') ? '\u{1F5D7}' : '\u{1F5D4}';
@@ -66,8 +68,8 @@ const Media = {
         controls.append(maxBtn);
 
         // Close button
-        controls.append(DOM.create('span', {
-            className: 'rd-media-btn', style: 'color:var(--rd-danger);', textContent: '\u2715', title: 'Close',
+        controls.append(DOM.create('button', {
+            type: 'button', className: 'rd-media-btn', style: 'color:var(--rd-danger);', textContent: '\u2715', 'aria-label': 'Close player', title: 'Close',
             onClick: () => this.close()
         }));
 
@@ -96,7 +98,7 @@ const Media = {
             video.autoplay = true;
             video.playsInline = true;
             // Restore volume
-            video.volume = parseFloat(GM_getValue('rd_volume', '1'));
+            video.volume = this._savedVolume();
             video.addEventListener('volumechange', () => GM_setValue('rd_volume', String(video.volume)));
             // Auto-advance playlist
             if (playlist && playlist.length > 1) {
@@ -104,14 +106,14 @@ const Media = {
             }
             win.append(video);
             // Sidecar subtitles (fetched async; CC button appears when ready)
-            if (this._subtitles.length) this._attachSubtitles(video);
+            if (this._subtitles.length) this._attachSubtitles(video, sessionId);
         } else if (isAudio) {
             const audioContainer = DOM.create('div', { style: 'display:flex; flex-direction:column; justify-content:center; align-items:center; height:calc(100% - 42px); background:var(--rd-bg-glass);' });
             audioContainer.append(DOM.create('div', { style: 'font-size:48px; margin-bottom:12px;', textContent: '\u{1F3B5}' }));
             const audio = DOM.create('audio', { src: url, style: 'width:80%;' });
             audio.controls = true;
             audio.autoplay = true;
-            audio.volume = parseFloat(GM_getValue('rd_volume', '1'));
+            audio.volume = this._savedVolume();
             audio.addEventListener('volumechange', () => GM_setValue('rd_volume', String(audio.volume)));
             audioContainer.append(audio);
             win.append(audioContainer);
@@ -153,11 +155,13 @@ const Media = {
 
     close() {
         const win = document.getElementById('rd-media-window');
-        if (!win) return;
+        // Invalidate pending subtitle loads even if another script removed the
+        // player node before we get here.
+        this._sessionId++;
         this._subtitles = [];
         // Pause media
-        const video = win.querySelector('video');
-        const audio = win.querySelector('audio');
+        const video = win && win.querySelector('video');
+        const audio = win && win.querySelector('audio');
         if (video) { video.pause(); video.removeAttribute('src'); video.load(); }
         if (audio) { audio.pause(); audio.removeAttribute('src'); audio.load(); }
         // Revoke object URLs
@@ -168,7 +172,12 @@ const Media = {
         // Remove drag handlers (avoid listener leak across media sessions)
         if (this._dragMoveHandler) { document.removeEventListener('mousemove', this._dragMoveHandler); this._dragMoveHandler = null; }
         if (this._dragUpHandler) { document.removeEventListener('mouseup', this._dragUpHandler); this._dragUpHandler = null; }
-        win.remove();
+        if (win) win.remove();
+    },
+
+    _savedVolume() {
+        const volume = Number.parseFloat(GM_getValue('rd_volume', '1'));
+        return Number.isFinite(volume) ? Math.max(0, Math.min(1, volume)) : 1;
     },
 
     _setupDrag(win, handle) {
@@ -213,6 +222,8 @@ const Media = {
     _setupKeyboard(win) {
         this._keyHandler = (e) => {
             if (!document.getElementById('rd-media-window')) return;
+            const target = e.target;
+            if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON)$/i.test(target.tagName))) return;
             const video = document.getElementById('rd-cinema-player');
             const audio = win.querySelector('audio');
             const media = video || audio;
@@ -266,7 +277,7 @@ const Media = {
     // --- Subtitles (v42.0) -------------------------------------------------
 
     /** Fetch + attach sidecar tracks; reveals the CC control when ready. */
-    async _attachSubtitles(video) {
+    async _attachSubtitles(video, sessionId) {
         if (!video || !this._subtitles.length) return;
         const pending = this._subtitles.slice();
         const loaded = [];
@@ -275,7 +286,16 @@ const Media = {
             if (track) loaded.push(track);
         }
         // Player may have been closed (or source changed) while fetching.
-        if (!video.isConnected || !document.getElementById('rd-media-window')) return;
+        if (sessionId !== this._sessionId || !video.isConnected || !document.getElementById('rd-media-window')) {
+            // loadTrack registers blob URLs before this continuation gets a
+            // chance to see a closed player, so clean up this stale batch.
+            for (const track of loaded) {
+                URL.revokeObjectURL(track.url);
+                const index = this._objectUrls.indexOf(track.url);
+                if (index >= 0) this._objectUrls.splice(index, 1);
+            }
+            return;
+        }
 
         for (const t of loaded) {
             const el = document.createElement('track');
@@ -320,8 +340,10 @@ const Media = {
             style: 'max-height:120px; overflow-y:auto; border-top:1px solid var(--rd-glass-border); background:var(--rd-bg-glass);'
         });
         playlist.forEach((item, idx) => {
-            panel.append(DOM.create('div', {
-                style: 'padding:6px 12px; font-size:11px; cursor:pointer; color:' + (idx === this._playlistIndex ? 'var(--rd-accent)' : 'var(--rd-text-secondary)') + '; border-bottom:1px solid var(--rd-glass-border);',
+            panel.append(DOM.create('button', {
+                type: 'button',
+                'aria-current': idx === this._playlistIndex ? 'true' : 'false',
+                style: 'padding:6px 12px; width:100%; text-align:left; font-family:inherit; background:transparent; border:0; font-size:11px; cursor:pointer; color:' + (idx === this._playlistIndex ? 'var(--rd-accent)' : 'var(--rd-text-secondary)') + '; border-bottom:1px solid var(--rd-glass-border);',
                 textContent: (idx + 1) + '. ' + item.filename,
                 onClick: () => this._playlistJump(idx)
             }));

@@ -6,6 +6,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning track
 
 ## [Unreleased]
 
+### Fixed
+
+- **Reliability** — request timeouts, zero-status responses, retry queue deadlocks, malformed stored settings/host patterns, and failed torrent-selection flows now fail safely with actionable feedback.
+- **Performance and lifecycle** — scanner and mobile listeners clean up correctly on reinitialization, and torrent polling no longer overlaps slow requests or runs while the page is hidden.
+- **Security** — API tokens are now stored only in userscript storage; legacy per-page `localStorage` copies are removed when encountered.
+
+### Changed
+
+- **Build and release safety** — builds syntax-check and atomically replace the bundle, synchronize root lockfile version metadata, and CI verifies generated files are committed.
+
 ## [42.2] - 2026-08-24
 
 ### Fixed

@@ -16,6 +16,18 @@
                 title = infoRes.data.filename || title;
             }
 
+            // Do not let a malformed API response leave the picker in a broken
+            // state (for example, an empty or partial `files` payload).
+            if (!Array.isArray(files)) {
+                UI.showToast('This torrent has no selectable files', 'error');
+                return;
+            }
+            files = files.filter((f) => f && f.id != null && typeof f.path === 'string');
+            if (files.length === 0) {
+                UI.showToast('This torrent has no selectable files', 'error');
+                return;
+            }
+
             if (State.settings.magnetAction !== 'manual' && State.settings.magnetAction !== 'video' && State.settings.magnetAction !== 'smart') {
                 this._showModal(torrentId, files, title, callback);
                 return;
@@ -33,7 +45,11 @@
                     if (videoExts.test(f.path) && f.bytes > maxSize) { maxSize = f.bytes; largestId = f.id; }
                 });
                 if (largestId) {
-                    await API.post('/torrents/selectFiles/' + torrentId, { files: String(largestId) });
+                    const selectRes = await API.post('/torrents/selectFiles/' + torrentId, { files: String(largestId) });
+                    if (!selectRes.ok) {
+                        UI.showToast(API.describeError(selectRes, 'Could not start torrent'), 'error');
+                        return;
+                    }
                     addToHistory({ type: 'success', name: 'Main Video Added', url: '#', size: formatBytes(maxSize) });
                     if (!State.queueProcessing) UI.showToast('Main Video Added!');
                     finishMagnetAdd(callback);
@@ -51,7 +67,11 @@
                         if (validFiles.length > 0) fileIds = validFiles.map((f) => f.id).join(',');
                     }
                 }
-                await API.post('/torrents/selectFiles/' + torrentId, { files: fileIds });
+                const selectRes = await API.post('/torrents/selectFiles/' + torrentId, { files: fileIds });
+                if (!selectRes.ok) {
+                    UI.showToast(API.describeError(selectRes, 'Could not start torrent'), 'error');
+                    return;
+                }
                 addToHistory({ type: 'success', name: title, url: '#', size: 'Pending' });
                 if (!State.queueProcessing) UI.showToast('Torrent started!');
                 finishMagnetAdd(callback);
@@ -105,7 +125,9 @@
 
             cancelBtn.addEventListener('click', () => {
                 modal.close();
-                API.del('/torrents/delete/' + torrentId);
+                API.del('/torrents/delete/' + torrentId).then((res) => {
+                    if (!res.ok) UI.showToast(API.describeError(res, 'Could not discard torrent'), 'error');
+                });
             });
 
             startBtn.addEventListener('click', async () => {
@@ -114,7 +136,18 @@
                     UI.showToast('Select at least one file', 'error');
                     return;
                 }
-                await API.post('/torrents/selectFiles/' + torrentId, { files: selectedIds.join(',') });
+                // Prevent a second click from submitting a duplicate request while
+                // the first one is still in flight.
+                startBtn.disabled = true;
+                const originalLabel = startBtn.textContent;
+                startBtn.textContent = 'Starting…';
+                const selectRes = await API.post('/torrents/selectFiles/' + torrentId, { files: selectedIds.join(',') });
+                if (!selectRes.ok) {
+                    UI.showToast(API.describeError(selectRes, 'Could not start torrent'), 'error');
+                    startBtn.disabled = false;
+                    startBtn.textContent = originalLabel;
+                    return;
+                }
                 addToHistory({ type: 'success', name: title, url: '#', size: selectedIds.length + ' files' });
                 UI.showToast('Torrent started with ' + selectedIds.length + ' files!');
                 modal.close();
@@ -133,7 +166,7 @@
         const endpoint = host ? '/torrents/addTorrent?host=' + encodeURIComponent(host) : '/torrents/addTorrent';
         const res = await API.upload(endpoint, file);
         if (!res.ok || !res.data || !res.data.id) {
-            UI.showToast('Upload failed: ' + (res.error || 'Unknown'), 'error');
+            UI.showToast(API.describeError(res, 'Upload failed'), 'error');
             return;
         }
         UI.showToast('Torrent uploaded — pick files');
@@ -145,15 +178,22 @@
             UI.showToast('Not a torrent URL', 'error');
             return;
         }
+        // This fetch uses the userscript manager's cross-origin privilege.
+        // Keep it to normal web URLs even if a page supplies a crafted link.
+        if (!isSafeRemoteUrl(url)) {
+            UI.showToast('Blocked an unsafe torrent URL', 'error');
+            return;
+        }
         UI.showToast('Fetching torrent…');
         return new Promise((resolve) => {
             GM_xmlhttpRequest({
                 method: 'GET',
                 url: url,
                 responseType: 'arraybuffer',
+                timeout: 30000,
                 onload: async (resp) => {
-                    if (resp.status >= 400) {
-                        UI.showToast('Could not fetch torrent (HTTP ' + resp.status + ')', 'error');
+                    if (!resp || resp.status < 200 || resp.status >= 300 || !resp.response) {
+                        UI.showToast('Could not fetch torrent' + (resp ? ' (HTTP ' + resp.status + ')' : ''), 'error');
                         resolve(false);
                         return;
                     }

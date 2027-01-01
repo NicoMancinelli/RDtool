@@ -47,6 +47,11 @@ jobs:
 
       - run: npm run build
 
+      # The installable userscript and package metadata are generated from
+      # source. Reject a PR that forgot to commit those generated updates.
+      - name: Verify generated files are current
+        run: git diff --exit-code -- dist/real-debrid-suite.user.js src/userscript-header.txt package.json package-lock.json
+
       - name: Verify bundle
         run: |
           test -f dist/real-debrid-suite.user.js

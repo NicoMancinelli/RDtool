@@ -69,6 +69,16 @@ describe('API._responseHandler failure paths', () => {
         expect(clearKeyCalls).toBe(1);
     });
 
+    it('does not clear a replacement key when an older request receives auth failure', async () => {
+        globalThis.State = { apiKey: 'new-key' };
+        let result;
+        // The response is tied to the key that was active when it was sent.
+        const staleHandlers = API._responseHandler((value) => { result = value; }, null, 'old-key');
+        staleHandlers.onload({ status: 401, responseText: '', responseHeaders: '' });
+        expect(result).toMatchObject({ ok: false, errorType: 'auth' });
+        expect(clearKeyCalls).toBe(0);
+    });
+
     it('types non-retryable client errors as http with the status embedded', async () => {
         const { promise, handlers } = makeHandler();
         handlers.onload({ status: 404, responseText: '', responseHeaders: '' });
@@ -116,6 +126,24 @@ describe('API._responseHandler failure paths', () => {
         expect(res.ok).toBe(false);
         expect(res.errorType).toBe('network');
     });
+
+    it('reports transport timeouts instead of leaving the request pending', async () => {
+        const { promise, handlers } = makeHandler();
+        handlers.ontimeout();
+        await expect(promise).resolves.toMatchObject({ ok: false, errorType: 'timeout' });
+    });
+
+    it('reports aborted transports instead of leaving the request pending', async () => {
+        const { promise, handlers } = makeHandler();
+        handlers.onabort();
+        await expect(promise).resolves.toMatchObject({ ok: false, errorType: 'aborted' });
+    });
+
+    it('treats a zero-status onload response as a network failure', async () => {
+        const { promise, handlers } = makeHandler();
+        handlers.onload({ status: 0, responseText: '', responseHeaders: '' });
+        await expect(promise).resolves.toMatchObject({ ok: false, errorType: 'network' });
+    });
 });
 
 describe('API.describeError', () => {
@@ -123,6 +151,9 @@ describe('API.describeError', () => {
         expect(API.describeError({ errorType: 'auth' })).toMatch(/re-enter/i);
         expect(API.describeError({ errorType: 'rate_limit' })).toMatch(/rate limit/i);
         expect(API.describeError({ errorType: 'network' })).toMatch(/network/i);
+        expect(API.describeError({ errorType: 'timeout' })).toMatch(/timed out/i);
+        expect(API.describeError({ errorType: 'aborted' })).toMatch(/cancelled/i);
+        expect(API.describeError({ errorType: 'stale' })).toMatch(/key changed/i);
         expect(API.describeError({ errorType: 'server' })).toMatch(/temporarily unavailable/i);
         expect(API.describeError({ errorType: 'parse' })).toMatch(/unexpected response/i);
         expect(API.describeError({ errorType: 'nokey' })).toMatch(/api key/i);

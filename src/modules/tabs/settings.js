@@ -395,14 +395,24 @@
                 reader.onload = () => {
                     try {
                         const data = JSON.parse(reader.result);
-                        if (!data.settings) throw new Error('Invalid format');
+                        if (!data || typeof data !== 'object' || Array.isArray(data) ||
+                            !data.settings || typeof data.settings !== 'object' || Array.isArray(data.settings)) {
+                            throw new Error('Invalid format');
+                        }
                         if (!confirm('Import these settings? This will overwrite your current settings.')) return;
                         // Validate and apply
                         for (const key of Object.keys(Config.defaultSettings)) {
-                            if (data.settings.hasOwnProperty(key)) State.settings[key] = data.settings[key];
+                            if (!Object.prototype.hasOwnProperty.call(data.settings, key)) continue;
+                            // Only restore values with the same primitive type
+                            // as the shipped default. This prevents a corrupt
+                            // backup from poisoning settings read as strings
+                            // and booleans throughout the UI.
+                            if (typeof data.settings[key] === typeof Config.defaultSettings[key]) {
+                                State.settings[key] = data.settings[key];
+                            }
                         }
                         saveSettings();
-                        if (data.apiKey) Config.saveKey(data.apiKey);
+                        if (typeof data.apiKey === 'string' && data.apiKey) Config.saveKey(data.apiKey);
                         UI.showToast('Settings Imported!');
                         setTimeout(() => location.reload(), 800);
                     } catch(e) {

@@ -34,7 +34,15 @@ const Subtitles = {
         const subs = [];
         for (const url of Array.isArray(links) ? links : []) {
             if (typeof url !== 'string') continue;
-            const name = decodeURIComponent(url.split('?')[0].split('/').pop() || '');
+            const encodedName = url.split('?')[0].split('/').pop() || '';
+            let name;
+            try {
+                name = decodeURIComponent(encodedName);
+            } catch (_) {
+                // A malformed percent escape in a remote filename should not
+                // abort detection of the rest of a torrent's subtitles.
+                name = encodedName;
+            }
             if (Subtitles.isSubtitleFile(name)) subs.push({ url: url, filename: name });
         }
         return subs;
@@ -159,14 +167,14 @@ const Subtitles = {
      * revokes them with the rest of the player's lifecycle.
      */
     async loadTrack(sub) {
-        if (!sub || !sub.url) return null;
+        if (!sub || !isSafeRemoteUrl(sub.url)) return null;
         const raw = await new Promise((resolve) => {
             try {
                 GM_xmlhttpRequest({
                     method: 'GET',
                     url: sub.url,
                     timeout: 15000,
-                    onload: (r) => resolve(r && r.responseText),
+                    onload: (r) => resolve(r && r.status >= 200 && r.status < 300 ? r.responseText : null),
                     onerror: () => resolve(null),
                     onabort: () => resolve(null),
                     ontimeout: () => resolve(null)

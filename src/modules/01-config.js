@@ -73,21 +73,30 @@ const Config = {
 
   getKey() {
     const gmKey = GM_getValue("rd_api_key", "");
-    if (gmKey) return gmKey;
-    const lsKey = localStorage.getItem("rd_api_key_backup");
-    return lsKey || "";
+    // Older releases copied the token into every matched page's localStorage.
+    // That storage is visible to the page itself, unlike userscript GM storage.
+    // Clear the legacy per-origin copy whenever possible, but never read it.
+    try {
+      localStorage.removeItem("rd_api_key_backup");
+    } catch (_) {
+      // Storage may be unavailable on privacy-restricted pages.
+    }
+    return gmKey || "";
   },
 
   saveKey(key) {
     if (!key || key.trim().length < 5) return;
     GM_setValue("rd_api_key", key.trim());
-    localStorage.setItem("rd_api_key_backup", key.trim());
     State.apiKey = key.trim();
   },
 
   clearKey() {
     GM_setValue("rd_api_key", "");
-    localStorage.removeItem("rd_api_key_backup");
+    try {
+      localStorage.removeItem("rd_api_key_backup");
+    } catch (_) {
+      // See saveKey: a blocked localStorage must not prevent logout.
+    }
     State.apiKey = "";
   },
 
@@ -107,7 +116,8 @@ const Config = {
     if (State.dynamicHosts && State.dynamicHosts.length) {
       State.dynamicHosts.forEach((h) => {
         if (!h || typeof h !== "string") return;
-        const escaped = h.replace(/\./g, "\\.");
+        // API-supplied host names are literal data, not regex source.
+        const escaped = h.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
         // BASE_HOSTS already has a path-aware pattern for this domain (e.g.
         // rapidgator.net/file/…). OR-ing the bare domain would match every
         // nav/login/article link on the host and spam ⚡ icons.
@@ -118,7 +128,10 @@ const Config = {
     }
 
     if (State.settings && State.settings.customHosts) {
-      State.settings.customHosts
+      const customHosts = typeof State.settings.customHosts === "string"
+        ? State.settings.customHosts
+        : "";
+      customHosts
         .split(",")
         .map((h) => h.trim())
         .filter(Boolean)
@@ -133,7 +146,14 @@ const Config = {
         });
     }
 
-    return new RegExp("\\b(" + allHosts.join("|") + ")", "i");
+    try {
+      return new RegExp("\\b(" + allHosts.join("|") + ")", "i");
+    } catch (e) {
+      // A malformed custom-host entry is persisted user input. It must not
+      // prevent State initialization (and the entire dashboard) from loading.
+      // Retain the known-safe built-in patterns until the setting is corrected.
+      return new RegExp("\\b(" + this.BASE_HOSTS.join("|") + ")", "i");
+    }
   },
 
   /**

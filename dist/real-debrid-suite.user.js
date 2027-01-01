@@ -15,1002 +15,21 @@
 // @grant        GM_setClipboard
 // @grant        GM_addStyle
 // @grant        GM_notification
-// @grant        GM.setValue
-// @grant        GM.getValue
 // @grant        GM_setValue
 // @grant        GM_getValue
 // @grant        GM_openInTab
 // @connect      real-debrid.com
 // @connect      github.com
 // @connect      *
-// @sandbox      raw
 // @run-at       document-end
 // ==/UserScript==
+
 
 (function() {
 'use strict';
 
 // --- Step 1: CSS via GM_addStyle ---
-GM_addStyle(`:root {
-            --rd-bg-base: #0a0a0a;
-            /* Near-opaque dark underlay so glass stays readable on light pages */
-            --rd-bg-surface: rgba(14, 14, 16, 0.92);
-            --rd-bg-glass: rgba(255, 255, 255, 0.1);
-            --rd-bg-glass-hover: rgba(255, 255, 255, 0.15);
-            --rd-bg-glass-active: rgba(255, 255, 255, 0.08);
-            --rd-glass-tint: rgba(120, 160, 255, 0.06);
-            --rd-glass-blur: blur(40px) saturate(180%);
-            --rd-glass-border: rgba(255, 255, 255, 0.18);
-            --rd-glass-highlight: inset 0 0.5px 0 rgba(255, 255, 255, 0.18);
-            --rd-shadow: 0 8px 32px rgba(0, 0, 0, 0.55);
-            --rd-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.35);
-            --rd-text-primary: #f5f5f7;
-            --rd-text-secondary: rgba(255, 255, 255, 0.68);
-            --rd-accent: #6eb1ff;
-            --rd-success: #81c995;
-            --rd-danger: #f28b82;
-            --rd-warning: #fdd663;
-            --rd-radius-lg: 14px;
-            --rd-radius-md: 10px;
-            --rd-radius-sm: 8px;
-            --rd-radius-xs: 6px;
-        }
-
-        /* Container & FAB */
-        #rd-ui-container {
-            position: fixed;
-            z-index: 999999;
-            font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-            color: var(--rd-text-primary);
-            transition: all 0.3s ease;
-        }
-        #rd-ui-container * {
-            box-sizing: border-box;
-        }
-        .rd-hidden {
-            display: none !important;
-        }
-        .rd-desktop-fab {
-            bottom: 30px;
-            right: 30px;
-            width: 46px;
-            height: 46px;
-            border-radius: 50%;
-            background: linear-gradient(135deg, var(--rd-glass-tint), var(--rd-bg-glass)), var(--rd-bg-surface);
-            backdrop-filter: var(--rd-glass-blur);
-            -webkit-backdrop-filter: var(--rd-glass-blur);
-            border: 1px solid var(--rd-glass-border);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            cursor: pointer;
-            color: var(--rd-text-primary);
-            box-shadow: var(--rd-glass-highlight), var(--rd-shadow-sm);
-            transition: box-shadow 0.3s ease, transform 0.2s ease;
-        }
-        .rd-desktop-fab:hover {
-            box-shadow: var(--rd-glass-highlight), var(--rd-shadow-sm), 0 0 20px rgba(110, 177, 255, 0.15);
-            transform: scale(1.05);
-        }
-        .rd-mobile-fab {
-            bottom: calc(20px + env(safe-area-inset-bottom));
-            right: 20px;
-            width: 52px;
-            height: 52px;
-            border-radius: 50%;
-            background: linear-gradient(135deg, var(--rd-glass-tint), var(--rd-bg-glass)), var(--rd-bg-surface);
-            backdrop-filter: var(--rd-glass-blur);
-            -webkit-backdrop-filter: var(--rd-glass-blur);
-            border: 1px solid var(--rd-glass-border);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            cursor: pointer;
-            color: var(--rd-text-primary);
-            box-shadow: var(--rd-glass-highlight), var(--rd-shadow-sm);
-            transition: box-shadow 0.3s ease, transform 0.2s ease;
-        }
-        .rd-mobile-fab:hover {
-            box-shadow: var(--rd-glass-highlight), var(--rd-shadow-sm), 0 0 20px rgba(110, 177, 255, 0.15);
-            transform: scale(1.05);
-        }
-
-        /* Dashboard */
-        .rd-desktop-dash {
-            bottom: 30px;
-            right: 30px;
-            width: 400px;
-            max-height: 580px;
-            background: linear-gradient(135deg, var(--rd-glass-tint), var(--rd-bg-glass)), var(--rd-bg-surface);
-            backdrop-filter: var(--rd-glass-blur);
-            -webkit-backdrop-filter: var(--rd-glass-blur);
-            border-radius: var(--rd-radius-lg);
-            display: flex;
-            flex-direction: column;
-            border: 1px solid var(--rd-glass-border);
-            box-shadow: var(--rd-glass-highlight), var(--rd-shadow);
-            color: var(--rd-text-primary);
-        }
-        .rd-mobile-sheet {
-            position: fixed;
-            bottom: 0;
-            left: 0;
-            width: 100%;
-            max-height: 85vh;
-            background: linear-gradient(180deg, var(--rd-bg-glass), transparent), var(--rd-bg-surface);
-            backdrop-filter: var(--rd-glass-blur);
-            -webkit-backdrop-filter: var(--rd-glass-blur);
-            border-radius: var(--rd-radius-lg) var(--rd-radius-lg) 0 0;
-            display: flex;
-            flex-direction: column;
-            border: 1px solid var(--rd-glass-border);
-            box-shadow: var(--rd-glass-highlight), var(--rd-shadow);
-            transition: transform 0.3s ease;
-            color: var(--rd-text-primary);
-        }
-
-        /* Header */
-        .rd-header {
-            flex-shrink: 0;
-            padding: 12px 16px;
-            background: rgba(255, 255, 255, 0.08);
-            backdrop-filter: blur(60px);
-            -webkit-backdrop-filter: blur(60px);
-            border-bottom: 1px solid var(--rd-glass-border);
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            z-index: 10;
-        }
-
-        /* Tabs (segmented control) */
-        .rd-tabs {
-            flex-shrink: 0;
-            display: flex;
-            padding: 4px;
-            gap: 2px;
-            background: rgba(0, 0, 0, 0.25);
-            border-bottom: 1px solid var(--rd-glass-border);
-        }
-        .rd-tab {
-            flex: 1;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 8px;
-            cursor: pointer;
-            color: var(--rd-text-secondary);
-            font-weight: 600;
-            font-size: 11px;
-            border-radius: 6px;
-            transition: all 0.2s ease;
-            user-select: none;
-        }
-        .rd-tab:hover {
-            background: rgba(255, 255, 255, 0.06);
-        }
-        .rd-tab.active {
-            background: var(--rd-bg-glass);
-            color: var(--rd-accent);
-            box-shadow: var(--rd-glass-highlight);
-        }
-        .rd-tab:active {
-            background: var(--rd-bg-glass-active);
-        }
-
-        /* Content */
-        .rd-content {
-            flex-grow: 1;
-            overflow-y: auto;
-            padding: 0;
-            display: flex;
-            flex-direction: column;
-            -webkit-overflow-scrolling: touch;
-        }
-
-        /* Control bars & inputs */
-        .rd-control-bar {
-            padding: 10px 14px;
-            display: flex;
-            gap: 10px;
-            align-items: center;
-            justify-content: space-between;
-            border-bottom: 1px solid var(--rd-glass-border);
-            background: rgba(0, 0, 0, 0.28);
-        }
-        .rd-control-group {
-            display: flex;
-            gap: 8px;
-            align-items: center;
-        }
-        .rd-input-area {
-            flex-shrink: 0;
-            padding: 14px;
-            border-bottom: 1px solid var(--rd-glass-border);
-        }
-        .rd-textarea {
-            width: 100%;
-            height: 72px;
-            background: rgba(0, 0, 0, 0.35);
-            border: 1px solid var(--rd-glass-border);
-            color: var(--rd-text-primary);
-            padding: 10px;
-            resize: none;
-            border-radius: var(--rd-radius-sm);
-            font-size: 13px;
-            font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', monospace;
-            outline: none;
-            transition: border-color 0.2s ease, box-shadow 0.2s ease;
-        }
-        .rd-textarea::placeholder {
-            color: var(--rd-text-secondary);
-            opacity: 1;
-        }
-        .rd-textarea:focus {
-            border-color: var(--rd-accent);
-            box-shadow: 0 0 0 3px rgba(110, 177, 255, 0.15);
-        }
-        .rd-search-bar {
-            width: 100%;
-            height: auto;
-            background: rgba(0, 0, 0, 0.35);
-            border: 1px solid var(--rd-glass-border);
-            color: var(--rd-text-primary);
-            padding: 8px 12px;
-            resize: none;
-            border-radius: var(--rd-radius-sm);
-            font-size: 13px;
-            font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', monospace;
-            outline: none;
-            transition: border-color 0.2s ease, box-shadow 0.2s ease;
-        }
-        .rd-search-bar::placeholder {
-            color: var(--rd-text-secondary);
-            opacity: 1;
-        }
-        .rd-search-bar:focus {
-            border-color: var(--rd-accent);
-            box-shadow: 0 0 0 3px rgba(110, 177, 255, 0.15);
-        }
-        .rd-select {
-            background: var(--rd-bg-glass);
-            color: var(--rd-text-primary);
-            border: 1px solid var(--rd-glass-border);
-            padding: 6px 10px;
-            border-radius: var(--rd-radius-xs);
-            font-size: 11px;
-            cursor: pointer;
-            outline: none;
-        }
-
-        /* Buttons */
-        .rd-input-btn {
-            background: var(--rd-bg-glass);
-            color: var(--rd-text-primary);
-            border: 1px solid var(--rd-glass-border);
-            padding: 6px 12px;
-            cursor: pointer;
-            font-weight: 600;
-            border-radius: var(--rd-radius-sm);
-            font-size: 11px;
-            transition: all 0.2s ease;
-        }
-        .rd-input-btn.primary {
-            background: var(--rd-accent);
-            color: #111;
-            border: none;
-        }
-        .rd-input-btn:hover {
-            background: var(--rd-bg-glass-hover);
-        }
-        .rd-input-btn.primary:hover {
-            background: #8bc4ff;
-        }
-        .rd-input-btn:active {
-            background: var(--rd-bg-glass-active);
-        }
-        .rd-input-btn.danger {
-            background: var(--rd-danger);
-            color: var(--rd-bg-base);
-            border: none;
-        }
-        .rd-input-btn.danger:hover {
-            background: #f5a8a0;
-        }
-        .rd-input-btn.success {
-            background: var(--rd-success);
-            color: var(--rd-bg-base);
-            border: none;
-        }
-
-        /* Settings rows */
-        .rd-account-row {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            padding: 12px 0;
-            border-bottom: 1px solid var(--rd-glass-border);
-            font-size: 12px;
-        }
-
-        /* List items (glass cards) */
-        .rd-log-item {
-            background: linear-gradient(180deg, var(--rd-bg-glass), transparent), rgba(0, 0, 0, 0.35);
-            border-radius: var(--rd-radius-sm);
-            padding: 10px;
-            border: 1px solid var(--rd-glass-border);
-            border-left: 2px solid transparent;
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            box-shadow: var(--rd-shadow-sm);
-            transition: background 0.2s ease;
-            color: var(--rd-text-primary);
-        }
-        .rd-log-item:hover {
-            background: var(--rd-bg-glass-hover);
-        }
-        .rd-log-item.success {
-            border-left-color: var(--rd-success);
-        }
-        .rd-log-item.error {
-            border-left-color: var(--rd-danger);
-        }
-        .rd-log-list {
-            padding: 14px;
-            overflow-y: auto;
-            flex-grow: 1;
-            display: flex;
-            flex-direction: column;
-            gap: 8px;
-        }
-
-        /* Item parts */
-        .rd-item-content {
-            flex: 1;
-            min-width: 0;
-            display: flex;
-            flex-direction: column;
-            gap: 4px;
-        }
-        .rd-item-actions {
-            flex-shrink: 0;
-            display: flex;
-            align-items: center;
-            gap: 6px;
-        }
-        .rd-filename {
-            font-weight: 600;
-            font-size: 12px;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-        .rd-meta {
-            display: flex;
-            justify-content: space-between;
-            color: var(--rd-text-secondary);
-            font-size: 10px;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-
-        /* Action buttons */
-        .rd-action-btn {
-            background: rgba(255, 255, 255, 0.14);
-            color: var(--rd-text-primary);
-            border: 1px solid var(--rd-glass-border);
-            padding: 4px 10px;
-            border-radius: var(--rd-radius-xs);
-            font-size: 10px;
-            font-weight: 600;
-            cursor: pointer;
-            transition: background 0.2s ease;
-            white-space: nowrap;
-        }
-        .rd-action-btn:hover {
-            background: rgba(255, 255, 255, 0.22);
-        }
-        .rd-btn-group {
-            display: flex;
-            gap: 6px;
-            flex-wrap: wrap;
-            align-items: center;
-            margin-top: 2px;
-        }
-
-        /* Badges */
-        .rd-badge {
-            position: absolute;
-            top: -4px;
-            right: -4px;
-            background: var(--rd-danger);
-            color: #111;
-            border-radius: 50%;
-            width: 18px;
-            height: 18px;
-            font-size: 10px;
-            font-weight: bold;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            box-shadow: var(--rd-shadow-sm);
-            border: 2px solid var(--rd-bg-glass);
-            opacity: 0;
-            transition: opacity 0.2s ease;
-            pointer-events: none;
-        }
-        .rd-badge.visible {
-            opacity: 1;
-        }
-        .rd-queue-badge {
-            background: var(--rd-warning);
-            top: auto;
-            bottom: -4px;
-            left: -4px;
-            right: auto;
-            width: auto;
-            min-width: 18px;
-            padding: 0 4px;
-            border-radius: 9px;
-        }
-        .rd-queue-status {
-            font-size: 10px;
-            color: var(--rd-warning);
-            font-weight: 600;
-            white-space: nowrap;
-        }
-        .rd-dl-badge {
-            display: inline;
-            background: rgba(129, 201, 149, 0.1);
-            color: var(--rd-success);
-            border: 1px solid rgba(129, 201, 149, 0.3);
-            padding: 3px 8px;
-            border-radius: 10px;
-            font-size: 10px;
-            font-weight: bold;
-            cursor: pointer;
-            transition: all 0.2s ease;
-        }
-        .rd-dl-badge:hover {
-            background: var(--rd-success);
-            color: #111;
-        }
-        .rd-dl-badge.m3u {
-            background: rgba(253, 214, 99, 0.1);
-            color: var(--rd-warning);
-            border-color: rgba(253, 214, 99, 0.3);
-        }
-        .rd-dl-badge.m3u:hover {
-            background: var(--rd-warning);
-            color: #111;
-        }
-
-        /* Toggle switch */
-        .rd-toggle {
-            position: relative;
-            display: inline-block;
-            width: 36px;
-            height: 20px;
-            flex-shrink: 0;
-        }
-        .rd-toggle input {
-            opacity: 0;
-            width: 0;
-            height: 0;
-        }
-        .rd-slider {
-            position: absolute;
-            inset: 0;
-            background: var(--rd-bg-glass);
-            border: 1px solid var(--rd-glass-border);
-            transition: all 0.3s ease;
-            border-radius: 20px;
-        }
-        .rd-slider:before {
-            position: absolute;
-            content: '';
-            width: 14px;
-            height: 14px;
-            left: 3px;
-            bottom: 3px;
-            background: var(--rd-text-secondary);
-            transition: all 0.3s ease;
-            border-radius: 50%;
-        }
-        .rd-toggle input:checked + .rd-slider {
-            background: rgba(110, 177, 255, 0.3);
-        }
-        .rd-toggle input:checked + .rd-slider:before {
-            transform: translateX(16px);
-            background: var(--rd-accent);
-        }
-
-        /* Checkbox */
-        .rd-checkbox {
-            width: 16px;
-            height: 16px;
-            cursor: pointer;
-            accent-color: var(--rd-accent);
-            margin: 0;
-            flex-shrink: 0;
-        }
-
-        /* Progress bars */
-        .rd-progress-track {
-            background: rgba(0, 0, 0, 0.4);
-            height: 5px;
-            border-radius: 3px;
-            margin-top: 4px;
-            overflow: hidden;
-            border: 1px solid rgba(255, 255, 255, 0.12);
-        }
-        .rd-progress-fill {
-            height: 100%;
-            transition: width 0.4s ease;
-        }
-
-        /* Inline icons (injected on page) */
-        .rd-inline-icon {
-            display: inline-flex;
-            margin-left: 4px;
-            cursor: pointer;
-            background: rgba(129, 201, 149, 0.1);
-            border: 1px solid rgba(129, 201, 149, 0.3);
-            border-radius: 5px;
-            padding: 0 5px;
-            font-size: 11px;
-            height: 18px;
-            color: var(--rd-success);
-            align-items: center;
-            font-weight: bold;
-            transition: all 0.2s ease;
-            position: relative;
-        }
-        .rd-inline-icon:hover {
-            background: var(--rd-success);
-            color: #111;
-            box-shadow: var(--rd-shadow-sm);
-        }
-        .rd-inline-icon.cached {
-            background: rgba(129, 201, 149, 0.15);
-            border-color: rgba(129, 201, 149, 0.4);
-            color: var(--rd-success);
-        }
-        .rd-inline-icon.uncached {
-            background: rgba(253, 214, 99, 0.1);
-            border-color: rgba(253, 214, 99, 0.3);
-            color: var(--rd-warning);
-        }
-        .rd-inline-icon.error {
-            background: rgba(242, 139, 130, 0.1);
-            border-color: rgba(242, 139, 130, 0.3);
-            color: var(--rd-danger);
-        }
-
-        /* Page action bar — top-right download + expand */
-        .rd-page-action-bar {
-            position: fixed;
-            top: calc(16px + env(safe-area-inset-top, 0px));
-            right: calc(16px + env(safe-area-inset-right, 0px));
-            z-index: 999998;
-            display: flex;
-            align-items: center;
-            gap: 6px;
-            max-width: min(420px, calc(100vw - 32px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
-        }
-        .rd-host-dl-btn {
-            position: static;
-            min-width: 0;
-            flex: 1 1 auto;
-            max-width: 100%;
-            padding: 8px 12px;
-            border-radius: var(--rd-radius-sm);
-            border: 1px solid var(--rd-glass-border);
-            background: linear-gradient(135deg, var(--rd-glass-tint), var(--rd-bg-glass)), var(--rd-bg-surface);
-            backdrop-filter: var(--rd-glass-blur);
-            -webkit-backdrop-filter: var(--rd-glass-blur);
-            color: var(--rd-text-primary);
-            font-family: inherit;
-            font-size: 12px;
-            font-weight: 700;
-            cursor: pointer;
-            box-shadow: var(--rd-glass-highlight), var(--rd-shadow-sm);
-            transition: box-shadow 0.2s ease, transform 0.2s ease, opacity 0.2s ease;
-            display: inline-flex;
-            align-items: center;
-            gap: 8px;
-        }
-        .rd-page-expand-btn {
-            position: relative;
-            flex: 0 0 auto;
-            width: 36px;
-            height: 36px;
-            padding: 0;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            border-radius: var(--rd-radius-sm);
-            border: 1px solid var(--rd-glass-border);
-            background: linear-gradient(135deg, var(--rd-glass-tint), var(--rd-bg-glass)), var(--rd-bg-surface);
-            backdrop-filter: var(--rd-glass-blur);
-            -webkit-backdrop-filter: var(--rd-glass-blur);
-            color: var(--rd-text-primary);
-            cursor: pointer;
-            box-shadow: var(--rd-glass-highlight), var(--rd-shadow-sm);
-            transition: box-shadow 0.2s ease, transform 0.2s ease;
-        }
-        .rd-host-dl-cycle {
-            flex: 0 0 auto;
-            min-width: 36px;
-            height: 36px;
-            padding: 0 8px;
-            border-radius: var(--rd-radius-sm);
-            border: 1px solid var(--rd-glass-border);
-            background: linear-gradient(135deg, var(--rd-glass-tint), var(--rd-bg-glass)), var(--rd-bg-surface);
-            backdrop-filter: var(--rd-glass-blur);
-            -webkit-backdrop-filter: var(--rd-glass-blur);
-            color: var(--rd-text-secondary);
-            font-family: inherit;
-            font-size: 10px;
-            font-weight: 700;
-            cursor: pointer;
-            box-shadow: var(--rd-glass-highlight), var(--rd-shadow-sm);
-        }
-        .rd-host-dl-cycle:hover {
-            color: var(--rd-text-primary);
-        }
-        .rd-host-dl-label-short {
-            display: none;
-        }
-        .rd-page-expand-btn:hover {
-            box-shadow: var(--rd-glass-highlight), var(--rd-shadow-sm), 0 0 16px rgba(110, 177, 255, 0.18);
-            transform: translateY(-1px);
-        }
-        .rd-page-expand-icon {
-            color: var(--rd-accent);
-            font-size: 16px;
-            line-height: 1;
-            font-weight: 700;
-        }
-        .rd-page-expand-badge {
-            position: absolute;
-            top: -4px;
-            right: -4px;
-            min-width: 16px;
-            height: 16px;
-            padding: 0 4px;
-            border-radius: 8px;
-            background: var(--rd-accent);
-            color: var(--rd-bg-base);
-            font-size: 9px;
-            font-weight: 700;
-            line-height: 16px;
-            text-align: center;
-            display: none;
-            box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
-        }
-        .rd-page-expand-badge.visible {
-            display: block;
-        }
-        .rd-host-dl-label {
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-        }
-        .rd-host-dl-btn:hover:not(:disabled) {
-            box-shadow: var(--rd-glass-highlight), var(--rd-shadow-sm), 0 0 20px rgba(110, 177, 255, 0.2);
-            transform: translateY(-1px);
-        }
-        .rd-host-dl-btn:active:not(:disabled) {
-            transform: translateY(0);
-        }
-        .rd-host-dl-btn:disabled,
-        .rd-host-dl-btn.rd-offline {
-            opacity: 0.55;
-            cursor: not-allowed;
-        }
-        .rd-host-dl-btn.rd-busy {
-            cursor: wait;
-        }
-        .rd-host-dl-icon {
-            color: var(--rd-accent);
-            font-size: 14px;
-            line-height: 1;
-        }
-        .rd-host-dl-status {
-            width: 8px;
-            height: 8px;
-            border-radius: 50%;
-            flex-shrink: 0;
-            background: var(--rd-text-secondary);
-            opacity: 0.45;
-        }
-        .rd-host-dl-status[data-status="checking"] {
-            opacity: 0.7;
-            animation: rdHostDlPulse 1.1s ease-in-out infinite;
-        }
-        .rd-host-dl-status[data-status="valid"] {
-            background: var(--rd-success);
-            opacity: 1;
-            box-shadow: 0 0 8px rgba(52, 199, 89, 0.55);
-        }
-        .rd-host-dl-status[data-status="invalid"] {
-            background: var(--rd-warning);
-            opacity: 1;
-        }
-        .rd-host-dl-status[data-status="offline"],
-        .rd-host-dl-status[data-status="error"] {
-            background: var(--rd-danger);
-            opacity: 1;
-        }
-        @keyframes rdHostDlPulse {
-            0%, 100% { opacity: 0.35; transform: scale(0.92); }
-            50% { opacity: 1; transform: scale(1); }
-        }
-        @media (max-width: 640px) {
-            .rd-page-action-bar {
-                top: calc(12px + env(safe-area-inset-top, 0px));
-                right: calc(12px + env(safe-area-inset-right, 0px));
-                left: auto;
-                max-width: calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
-            }
-            .rd-host-dl-btn {
-                font-size: 11px;
-                padding: 8px 10px;
-                gap: 6px;
-            }
-            .rd-host-dl-label-full {
-                display: none;
-            }
-            .rd-host-dl-label-short {
-                display: inline;
-            }
-        }
-
-        /* Tooltips */
-        #rd-xray-tooltip {
-            position: absolute;
-            background: linear-gradient(135deg, var(--rd-glass-tint), var(--rd-bg-glass)), var(--rd-bg-surface);
-            backdrop-filter: blur(60px);
-            -webkit-backdrop-filter: blur(60px);
-            color: var(--rd-text-primary);
-            padding: 8px 12px;
-            border: 1px solid var(--rd-glass-border);
-            border-radius: var(--rd-radius-sm);
-            z-index: 1000000;
-            pointer-events: none;
-            box-shadow: var(--rd-shadow);
-            opacity: 0;
-            transition: opacity 0.2s ease;
-            white-space: nowrap;
-            transform: translateY(-100%);
-            margin-top: -6px;
-            font-weight: 500;
-            line-height: 1.4;
-            font-size: 11px;
-        }
-        #rd-xray-tooltip.visible {
-            opacity: 1;
-        }
-        #rd-sel-tooltip {
-            position: absolute;
-            z-index: 9999999;
-            background: linear-gradient(135deg, var(--rd-glass-tint), var(--rd-bg-glass)), var(--rd-bg-surface);
-            backdrop-filter: blur(60px);
-            -webkit-backdrop-filter: blur(60px);
-            color: var(--rd-accent);
-            border: 1px solid var(--rd-glass-border);
-            border-radius: var(--rd-radius-sm);
-            padding: 6px 14px;
-            font-size: 12px;
-            font-weight: bold;
-            cursor: pointer;
-            box-shadow: var(--rd-shadow);
-            display: none;
-            transform: translate(-50%, -100%);
-            margin-top: -8px;
-            transition: all 0.2s ease;
-        }
-        #rd-sel-tooltip.show {
-            display: block;
-            animation: popIn 0.2s ease forwards;
-        }
-
-        /* Toasts */
-        #rd-toast-container {
-            position: fixed;
-            bottom: 100px;
-            left: 50%;
-            transform: translateX(-50%);
-            z-index: 9999999;
-            display: flex;
-            flex-direction: column;
-            gap: 8px;
-            pointer-events: none;
-        }
-        .rd-toast {
-            background: var(--rd-accent);
-            color: #111;
-            padding: 10px 20px;
-            border-radius: 20px;
-            font-size: 12px;
-            font-weight: bold;
-            box-shadow: var(--rd-shadow);
-            animation: toastIn 0.3s ease forwards;
-        }
-        .rd-toast.error {
-            background: var(--rd-danger);
-        }
-
-        /* Modals */
-        .rd-modal-overlay {
-            position: fixed;
-            inset: 0;
-            width: 100%;
-            height: 100%;
-            background: rgba(0, 0, 0, 0.6);
-            z-index: 9999999;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            backdrop-filter: blur(8px);
-            -webkit-backdrop-filter: blur(8px);
-        }
-        .rd-modal {
-            background: var(--rd-bg-base);
-            border-radius: var(--rd-radius-lg);
-            width: 90%;
-            max-width: 500px;
-            max-height: 80vh;
-            display: flex;
-            flex-direction: column;
-            box-shadow: var(--rd-shadow);
-            border: 1px solid var(--rd-glass-border);
-        }
-        .rd-modal-header {
-            padding: 16px;
-            border-bottom: 1px solid var(--rd-glass-border);
-            font-weight: bold;
-            font-size: 15px;
-            color: var(--rd-text-primary);
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }
-        .rd-modal-content {
-            padding: 16px;
-            overflow-y: auto;
-            flex-grow: 1;
-            display: flex;
-            flex-direction: column;
-            gap: 6px;
-        }
-        .rd-modal-footer {
-            padding: 16px;
-            border-top: 1px solid var(--rd-glass-border);
-            display: flex;
-            gap: 10px;
-            background: var(--rd-bg-glass);
-        }
-        .rd-file-row {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            padding: 8px 10px;
-            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-            font-size: 11px;
-            cursor: pointer;
-            border-radius: var(--rd-radius-xs);
-            transition: background 0.2s ease;
-        }
-        .rd-file-row:hover {
-            background: var(--rd-bg-glass-hover);
-        }
-
-        /* Media player */
-        #rd-media-window {
-            position: fixed;
-            bottom: 30px;
-            left: 30px;
-            width: 420px;
-            background: var(--rd-bg-base);
-            border-radius: var(--rd-radius-lg);
-            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
-            border: 1px solid var(--rd-glass-border);
-            z-index: 9999999;
-            display: flex;
-            flex-direction: column;
-            overflow: hidden;
-            resize: both;
-            min-width: 280px;
-            min-height: 180px;
-        }
-        #rd-media-drag-handle {
-            background: rgba(255, 255, 255, 0.06);
-            backdrop-filter: blur(60px);
-            -webkit-backdrop-filter: blur(60px);
-            padding: 10px 14px;
-            cursor: move;
-            font-weight: bold;
-            font-size: 12px;
-            color: var(--rd-text-primary);
-            display: flex;
-            justify-content: space-between;
-            border-bottom: 1px solid var(--rd-glass-border);
-            align-items: center;
-        }
-        .rd-media-controls {
-            display: flex;
-            gap: 8px;
-            align-items: center;
-        }
-        .rd-media-btn {
-            cursor: pointer;
-            background: var(--rd-bg-glass);
-            border-radius: 50%;
-            width: 26px;
-            height: 26px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 13px;
-            transition: background 0.2s ease;
-            border: 1px solid var(--rd-glass-border);
-        }
-        .rd-media-btn:hover {
-            background: var(--rd-bg-glass-hover);
-        }
-        #rd-media-window.rd-fullscreen {
-            width: 100vw;
-            height: 100vh;
-            top: 0;
-            left: 0;
-            border-radius: 0;
-            resize: none;
-            z-index: 99999999;
-        }
-        #rd-media-window.rd-fullscreen #rd-media-drag-handle {
-            cursor: default;
-        }
-
-        /* Drag state */
-        .rd-drag-active {
-            outline: 3px dashed var(--rd-accent);
-            outline-offset: -4px;
-            opacity: 0.9;
-        }
-
-        /* Scrollbar */
-        #rd-ui-container ::-webkit-scrollbar {
-            width: 6px;
-            height: 6px;
-        }
-        #rd-ui-container ::-webkit-scrollbar-track {
-            background: transparent;
-        }
-        #rd-ui-container ::-webkit-scrollbar-thumb {
-            background: var(--rd-glass-border);
-            border-radius: 3px;
-        }
-        #rd-ui-container ::-webkit-scrollbar-thumb:hover {
-            background: var(--rd-text-secondary);
-        }
-
-        /* Animations */
-        @keyframes toastIn {
-            from { transform: translateY(20px) scale(0.9); opacity: 0; }
-            to { transform: translateY(0) scale(1); opacity: 1; }
-        }
-        @keyframes toastOut {
-            from { transform: translateY(0) scale(1); opacity: 1; }
-            to { transform: translateY(-20px) scale(0.9); opacity: 0; }
-        }
-        @keyframes popIn {
-            0% { transform: scale(0.8) translate(-50%, -100%); opacity: 0; }
-            100% { transform: scale(1) translate(-50%, -100%); opacity: 1; }
-        }`);
+GM_addStyle(":root {\n            --rd-bg-base: #0a0a0a;\n            /* Near-opaque dark underlay so glass stays readable on light pages */\n            --rd-bg-surface: rgba(14, 14, 16, 0.92);\n            --rd-bg-glass: rgba(255, 255, 255, 0.1);\n            --rd-bg-glass-hover: rgba(255, 255, 255, 0.15);\n            --rd-bg-glass-active: rgba(255, 255, 255, 0.08);\n            --rd-glass-tint: rgba(120, 160, 255, 0.06);\n            --rd-glass-blur: blur(40px) saturate(180%);\n            --rd-glass-border: rgba(255, 255, 255, 0.18);\n            --rd-glass-highlight: inset 0 0.5px 0 rgba(255, 255, 255, 0.18);\n            --rd-shadow: 0 8px 32px rgba(0, 0, 0, 0.55);\n            --rd-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.35);\n            --rd-text-primary: #f5f5f7;\n            --rd-text-secondary: rgba(255, 255, 255, 0.68);\n            --rd-accent: #6eb1ff;\n            --rd-success: #81c995;\n            --rd-danger: #f28b82;\n            --rd-warning: #fdd663;\n            --rd-radius-lg: 14px;\n            --rd-radius-md: 10px;\n            --rd-radius-sm: 8px;\n            --rd-radius-xs: 6px;\n        }\n\n        /* Container & FAB */\n        #rd-ui-container {\n            position: fixed;\n            z-index: 999999;\n            font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;\n            color: var(--rd-text-primary);\n            transition: all 0.3s ease;\n        }\n        #rd-ui-container * {\n            box-sizing: border-box;\n        }\n        .rd-hidden {\n            display: none !important;\n        }\n        .rd-desktop-fab {\n            bottom: 30px;\n            right: 30px;\n            width: 46px;\n            height: 46px;\n            border-radius: 50%;\n            background: linear-gradient(135deg, var(--rd-glass-tint), var(--rd-bg-glass)), var(--rd-bg-surface);\n            backdrop-filter: var(--rd-glass-blur);\n            -webkit-backdrop-filter: var(--rd-glass-blur);\n            border: 1px solid var(--rd-glass-border);\n            display: flex;\n            align-items: center;\n            justify-content: center;\n            cursor: pointer;\n            color: var(--rd-text-primary);\n            box-shadow: var(--rd-glass-highlight), var(--rd-shadow-sm);\n            transition: box-shadow 0.3s ease, transform 0.2s ease;\n        }\n        .rd-desktop-fab:hover {\n            box-shadow: var(--rd-glass-highlight), var(--rd-shadow-sm), 0 0 20px rgba(110, 177, 255, 0.15);\n            transform: scale(1.05);\n        }\n        .rd-mobile-fab {\n            bottom: calc(20px + env(safe-area-inset-bottom));\n            right: 20px;\n            width: 52px;\n            height: 52px;\n            border-radius: 50%;\n            background: linear-gradient(135deg, var(--rd-glass-tint), var(--rd-bg-glass)), var(--rd-bg-surface);\n            backdrop-filter: var(--rd-glass-blur);\n            -webkit-backdrop-filter: var(--rd-glass-blur);\n            border: 1px solid var(--rd-glass-border);\n            display: flex;\n            align-items: center;\n            justify-content: center;\n            cursor: pointer;\n            color: var(--rd-text-primary);\n            box-shadow: var(--rd-glass-highlight), var(--rd-shadow-sm);\n            transition: box-shadow 0.3s ease, transform 0.2s ease;\n        }\n        .rd-mobile-fab:hover {\n            box-shadow: var(--rd-glass-highlight), var(--rd-shadow-sm), 0 0 20px rgba(110, 177, 255, 0.15);\n            transform: scale(1.05);\n        }\n\n        /* Dashboard */\n        .rd-desktop-dash {\n            bottom: 30px;\n            right: 30px;\n            width: 400px;\n            max-height: 580px;\n            background: linear-gradient(135deg, var(--rd-glass-tint), var(--rd-bg-glass)), var(--rd-bg-surface);\n            backdrop-filter: var(--rd-glass-blur);\n            -webkit-backdrop-filter: var(--rd-glass-blur);\n            border-radius: var(--rd-radius-lg);\n            display: flex;\n            flex-direction: column;\n            border: 1px solid var(--rd-glass-border);\n            box-shadow: var(--rd-glass-highlight), var(--rd-shadow);\n            color: var(--rd-text-primary);\n        }\n        .rd-mobile-sheet {\n            position: fixed;\n            bottom: 0;\n            left: 0;\n            width: 100%;\n            max-height: 85vh;\n            background: linear-gradient(180deg, var(--rd-bg-glass), transparent), var(--rd-bg-surface);\n            backdrop-filter: var(--rd-glass-blur);\n            -webkit-backdrop-filter: var(--rd-glass-blur);\n            border-radius: var(--rd-radius-lg) var(--rd-radius-lg) 0 0;\n            display: flex;\n            flex-direction: column;\n            border: 1px solid var(--rd-glass-border);\n            box-shadow: var(--rd-glass-highlight), var(--rd-shadow);\n            transition: transform 0.3s ease;\n            color: var(--rd-text-primary);\n        }\n\n        /* Header */\n        .rd-header {\n            flex-shrink: 0;\n            padding: 12px 16px;\n            background: rgba(255, 255, 255, 0.08);\n            backdrop-filter: blur(60px);\n            -webkit-backdrop-filter: blur(60px);\n            border-bottom: 1px solid var(--rd-glass-border);\n            display: flex;\n            justify-content: space-between;\n            align-items: center;\n            z-index: 10;\n        }\n\n        /* Tabs (segmented control) */\n        .rd-tabs {\n            flex-shrink: 0;\n            display: flex;\n            padding: 4px;\n            gap: 2px;\n            background: rgba(0, 0, 0, 0.25);\n            border-bottom: 1px solid var(--rd-glass-border);\n        }\n        .rd-tab {\n            flex: 1;\n            display: flex;\n            align-items: center;\n            justify-content: center;\n            padding: 8px;\n            cursor: pointer;\n            color: var(--rd-text-secondary);\n            font-weight: 600;\n            font-size: 11px;\n            border-radius: 6px;\n            transition: all 0.2s ease;\n            user-select: none;\n            border: 0;\n            background: transparent;\n            font-family: inherit;\n        }\n        .rd-tab:hover {\n            background: rgba(255, 255, 255, 0.06);\n        }\n        .rd-tab.active {\n            background: var(--rd-bg-glass);\n            color: var(--rd-accent);\n            box-shadow: var(--rd-glass-highlight);\n        }\n        .rd-tab:active {\n            background: var(--rd-bg-glass-active);\n        }\n\n        /* Content */\n        .rd-content {\n            flex-grow: 1;\n            overflow-y: auto;\n            padding: 0;\n            display: flex;\n            flex-direction: column;\n            -webkit-overflow-scrolling: touch;\n        }\n\n        /* Control bars & inputs */\n        .rd-control-bar {\n            padding: 10px 14px;\n            display: flex;\n            gap: 10px;\n            align-items: center;\n            justify-content: space-between;\n            border-bottom: 1px solid var(--rd-glass-border);\n            background: rgba(0, 0, 0, 0.28);\n        }\n        .rd-control-group {\n            display: flex;\n            gap: 8px;\n            align-items: center;\n        }\n        .rd-input-area {\n            flex-shrink: 0;\n            padding: 14px;\n            border-bottom: 1px solid var(--rd-glass-border);\n        }\n        .rd-textarea {\n            width: 100%;\n            height: 72px;\n            background: rgba(0, 0, 0, 0.35);\n            border: 1px solid var(--rd-glass-border);\n            color: var(--rd-text-primary);\n            padding: 10px;\n            resize: none;\n            border-radius: var(--rd-radius-sm);\n            font-size: 13px;\n            font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', monospace;\n            outline: none;\n            transition: border-color 0.2s ease, box-shadow 0.2s ease;\n        }\n        .rd-textarea::placeholder {\n            color: var(--rd-text-secondary);\n            opacity: 1;\n        }\n        .rd-textarea:focus {\n            border-color: var(--rd-accent);\n            box-shadow: 0 0 0 3px rgba(110, 177, 255, 0.15);\n        }\n        .rd-search-bar {\n            width: 100%;\n            height: auto;\n            background: rgba(0, 0, 0, 0.35);\n            border: 1px solid var(--rd-glass-border);\n            color: var(--rd-text-primary);\n            padding: 8px 12px;\n            resize: none;\n            border-radius: var(--rd-radius-sm);\n            font-size: 13px;\n            font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', monospace;\n            outline: none;\n            transition: border-color 0.2s ease, box-shadow 0.2s ease;\n        }\n        .rd-search-bar::placeholder {\n            color: var(--rd-text-secondary);\n            opacity: 1;\n        }\n        .rd-search-bar:focus {\n            border-color: var(--rd-accent);\n            box-shadow: 0 0 0 3px rgba(110, 177, 255, 0.15);\n        }\n        .rd-select {\n            background: var(--rd-bg-glass);\n            color: var(--rd-text-primary);\n            border: 1px solid var(--rd-glass-border);\n            padding: 6px 10px;\n            border-radius: var(--rd-radius-xs);\n            font-size: 11px;\n            cursor: pointer;\n            outline: none;\n        }\n\n        /* Buttons */\n        .rd-input-btn {\n            background: var(--rd-bg-glass);\n            color: var(--rd-text-primary);\n            border: 1px solid var(--rd-glass-border);\n            padding: 6px 12px;\n            cursor: pointer;\n            font-weight: 600;\n            border-radius: var(--rd-radius-sm);\n            font-size: 11px;\n            transition: all 0.2s ease;\n        }\n        .rd-input-btn.primary {\n            background: var(--rd-accent);\n            color: #111;\n            border: none;\n        }\n        .rd-input-btn:hover {\n            background: var(--rd-bg-glass-hover);\n        }\n        .rd-input-btn.primary:hover {\n            background: #8bc4ff;\n        }\n        .rd-input-btn:active {\n            background: var(--rd-bg-glass-active);\n        }\n        .rd-input-btn.danger {\n            background: var(--rd-danger);\n            color: var(--rd-bg-base);\n            border: none;\n        }\n        .rd-input-btn.danger:hover {\n            background: #f5a8a0;\n        }\n        .rd-input-btn.success {\n            background: var(--rd-success);\n            color: var(--rd-bg-base);\n            border: none;\n        }\n\n        /* Settings rows */\n        .rd-account-row {\n            display: flex;\n            justify-content: space-between;\n            align-items: center;\n            padding: 12px 0;\n            border-bottom: 1px solid var(--rd-glass-border);\n            font-size: 12px;\n        }\n\n        /* List items (glass cards) */\n        .rd-log-item {\n            background: linear-gradient(180deg, var(--rd-bg-glass), transparent), rgba(0, 0, 0, 0.35);\n            border-radius: var(--rd-radius-sm);\n            padding: 10px;\n            border: 1px solid var(--rd-glass-border);\n            border-left: 2px solid transparent;\n            display: flex;\n            align-items: center;\n            gap: 10px;\n            box-shadow: var(--rd-shadow-sm);\n            transition: background 0.2s ease;\n            color: var(--rd-text-primary);\n        }\n        .rd-log-item:hover {\n            background: var(--rd-bg-glass-hover);\n        }\n        .rd-log-item.success {\n            border-left-color: var(--rd-success);\n        }\n        .rd-log-item.error {\n            border-left-color: var(--rd-danger);\n        }\n        .rd-log-list {\n            padding: 14px;\n            overflow-y: auto;\n            flex-grow: 1;\n            display: flex;\n            flex-direction: column;\n            gap: 8px;\n        }\n\n        /* Item parts */\n        .rd-item-content {\n            flex: 1;\n            min-width: 0;\n            display: flex;\n            flex-direction: column;\n            gap: 4px;\n        }\n        .rd-item-actions {\n            flex-shrink: 0;\n            display: flex;\n            align-items: center;\n            gap: 6px;\n        }\n        .rd-filename {\n            font-weight: 600;\n            font-size: 12px;\n            white-space: nowrap;\n            overflow: hidden;\n            text-overflow: ellipsis;\n        }\n        .rd-meta {\n            display: flex;\n            justify-content: space-between;\n            color: var(--rd-text-secondary);\n            font-size: 10px;\n            white-space: nowrap;\n            overflow: hidden;\n            text-overflow: ellipsis;\n        }\n\n        /* Action buttons */\n        .rd-action-btn {\n            background: rgba(255, 255, 255, 0.14);\n            color: var(--rd-text-primary);\n            border: 1px solid var(--rd-glass-border);\n            padding: 4px 10px;\n            border-radius: var(--rd-radius-xs);\n            font-size: 10px;\n            font-weight: 600;\n            cursor: pointer;\n            transition: background 0.2s ease;\n            white-space: nowrap;\n        }\n        .rd-action-btn:hover {\n            background: rgba(255, 255, 255, 0.22);\n        }\n        .rd-btn-group {\n            display: flex;\n            gap: 6px;\n            flex-wrap: wrap;\n            align-items: center;\n            margin-top: 2px;\n        }\n\n        /* Badges */\n        .rd-badge {\n            position: absolute;\n            top: -4px;\n            right: -4px;\n            background: var(--rd-danger);\n            color: #111;\n            border-radius: 50%;\n            width: 18px;\n            height: 18px;\n            font-size: 10px;\n            font-weight: bold;\n            display: flex;\n            align-items: center;\n            justify-content: center;\n            box-shadow: var(--rd-shadow-sm);\n            border: 2px solid var(--rd-bg-glass);\n            opacity: 0;\n            transition: opacity 0.2s ease;\n            pointer-events: none;\n        }\n        .rd-badge.visible {\n            opacity: 1;\n        }\n        .rd-queue-badge {\n            background: var(--rd-warning);\n            top: auto;\n            bottom: -4px;\n            left: -4px;\n            right: auto;\n            width: auto;\n            min-width: 18px;\n            padding: 0 4px;\n            border-radius: 9px;\n        }\n        .rd-queue-status {\n            font-size: 10px;\n            color: var(--rd-warning);\n            font-weight: 600;\n            white-space: nowrap;\n        }\n        .rd-dl-badge {\n            display: inline;\n            background: rgba(129, 201, 149, 0.1);\n            color: var(--rd-success);\n            border: 1px solid rgba(129, 201, 149, 0.3);\n            padding: 3px 8px;\n            border-radius: 10px;\n            font-size: 10px;\n            font-weight: bold;\n            cursor: pointer;\n            transition: all 0.2s ease;\n        }\n        .rd-dl-badge:hover {\n            background: var(--rd-success);\n            color: #111;\n        }\n        .rd-dl-badge.m3u {\n            background: rgba(253, 214, 99, 0.1);\n            color: var(--rd-warning);\n            border-color: rgba(253, 214, 99, 0.3);\n        }\n        .rd-dl-badge.m3u:hover {\n            background: var(--rd-warning);\n            color: #111;\n        }\n\n        /* Toggle switch */\n        .rd-toggle {\n            position: relative;\n            display: inline-block;\n            width: 36px;\n            height: 20px;\n            flex-shrink: 0;\n        }\n        .rd-toggle input {\n            opacity: 0;\n            width: 0;\n            height: 0;\n        }\n        .rd-slider {\n            position: absolute;\n            inset: 0;\n            background: var(--rd-bg-glass);\n            border: 1px solid var(--rd-glass-border);\n            transition: all 0.3s ease;\n            border-radius: 20px;\n        }\n        .rd-slider:before {\n            position: absolute;\n            content: '';\n            width: 14px;\n            height: 14px;\n            left: 3px;\n            bottom: 3px;\n            background: var(--rd-text-secondary);\n            transition: all 0.3s ease;\n            border-radius: 50%;\n        }\n        .rd-toggle input:checked + .rd-slider {\n            background: rgba(110, 177, 255, 0.3);\n        }\n        .rd-toggle input:checked + .rd-slider:before {\n            transform: translateX(16px);\n            background: var(--rd-accent);\n        }\n\n        /* Checkbox */\n        .rd-checkbox {\n            width: 16px;\n            height: 16px;\n            cursor: pointer;\n            accent-color: var(--rd-accent);\n            margin: 0;\n            flex-shrink: 0;\n        }\n\n        /* Progress bars */\n        .rd-progress-track {\n            background: rgba(0, 0, 0, 0.4);\n            height: 5px;\n            border-radius: 3px;\n            margin-top: 4px;\n            overflow: hidden;\n            border: 1px solid rgba(255, 255, 255, 0.12);\n        }\n        .rd-progress-fill {\n            height: 100%;\n            transition: width 0.4s ease;\n        }\n\n        /* Inline icons (injected on page) */\n        .rd-inline-icon {\n            display: inline-flex;\n            margin-left: 4px;\n            cursor: pointer;\n            background: rgba(129, 201, 149, 0.1);\n            border: 1px solid rgba(129, 201, 149, 0.3);\n            border-radius: 5px;\n            padding: 0 5px;\n            font-size: 11px;\n            height: 18px;\n            color: var(--rd-success);\n            align-items: center;\n            font-weight: bold;\n            transition: all 0.2s ease;\n            position: relative;\n        }\n        .rd-inline-icon:hover {\n            background: var(--rd-success);\n            color: #111;\n            box-shadow: var(--rd-shadow-sm);\n        }\n        .rd-inline-icon.cached {\n            background: rgba(129, 201, 149, 0.15);\n            border-color: rgba(129, 201, 149, 0.4);\n            color: var(--rd-success);\n        }\n        .rd-inline-icon.uncached {\n            background: rgba(253, 214, 99, 0.1);\n            border-color: rgba(253, 214, 99, 0.3);\n            color: var(--rd-warning);\n        }\n        .rd-inline-icon.error {\n            background: rgba(242, 139, 130, 0.1);\n            border-color: rgba(242, 139, 130, 0.3);\n            color: var(--rd-danger);\n        }\n\n        /* Page action bar — top-right download + expand */\n        .rd-page-action-bar {\n            position: fixed;\n            top: calc(16px + env(safe-area-inset-top, 0px));\n            right: calc(16px + env(safe-area-inset-right, 0px));\n            z-index: 999998;\n            display: flex;\n            align-items: center;\n            gap: 6px;\n            max-width: min(420px, calc(100vw - 32px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));\n        }\n        .rd-host-dl-btn {\n            position: static;\n            min-width: 0;\n            flex: 1 1 auto;\n            max-width: 100%;\n            padding: 8px 12px;\n            border-radius: var(--rd-radius-sm);\n            border: 1px solid var(--rd-glass-border);\n            background: linear-gradient(135deg, var(--rd-glass-tint), var(--rd-bg-glass)), var(--rd-bg-surface);\n            backdrop-filter: var(--rd-glass-blur);\n            -webkit-backdrop-filter: var(--rd-glass-blur);\n            color: var(--rd-text-primary);\n            font-family: inherit;\n            font-size: 12px;\n            font-weight: 700;\n            cursor: pointer;\n            box-shadow: var(--rd-glass-highlight), var(--rd-shadow-sm);\n            transition: box-shadow 0.2s ease, transform 0.2s ease, opacity 0.2s ease;\n            display: inline-flex;\n            align-items: center;\n            gap: 8px;\n        }\n        .rd-page-expand-btn {\n            position: relative;\n            flex: 0 0 auto;\n            width: 36px;\n            height: 36px;\n            padding: 0;\n            display: inline-flex;\n            align-items: center;\n            justify-content: center;\n            border-radius: var(--rd-radius-sm);\n            border: 1px solid var(--rd-glass-border);\n            background: linear-gradient(135deg, var(--rd-glass-tint), var(--rd-bg-glass)), var(--rd-bg-surface);\n            backdrop-filter: var(--rd-glass-blur);\n            -webkit-backdrop-filter: var(--rd-glass-blur);\n            color: var(--rd-text-primary);\n            cursor: pointer;\n            box-shadow: var(--rd-glass-highlight), var(--rd-shadow-sm);\n            transition: box-shadow 0.2s ease, transform 0.2s ease;\n        }\n        .rd-host-dl-cycle {\n            flex: 0 0 auto;\n            min-width: 36px;\n            height: 36px;\n            padding: 0 8px;\n            border-radius: var(--rd-radius-sm);\n            border: 1px solid var(--rd-glass-border);\n            background: linear-gradient(135deg, var(--rd-glass-tint), var(--rd-bg-glass)), var(--rd-bg-surface);\n            backdrop-filter: var(--rd-glass-blur);\n            -webkit-backdrop-filter: var(--rd-glass-blur);\n            color: var(--rd-text-secondary);\n            font-family: inherit;\n            font-size: 10px;\n            font-weight: 700;\n            cursor: pointer;\n            box-shadow: var(--rd-glass-highlight), var(--rd-shadow-sm);\n        }\n        .rd-host-dl-cycle:hover {\n            color: var(--rd-text-primary);\n        }\n        .rd-host-dl-label-short {\n            display: none;\n        }\n        .rd-page-expand-btn:hover {\n            box-shadow: var(--rd-glass-highlight), var(--rd-shadow-sm), 0 0 16px rgba(110, 177, 255, 0.18);\n            transform: translateY(-1px);\n        }\n        .rd-page-expand-icon {\n            color: var(--rd-accent);\n            font-size: 16px;\n            line-height: 1;\n            font-weight: 700;\n        }\n        .rd-page-expand-badge {\n            position: absolute;\n            top: -4px;\n            right: -4px;\n            min-width: 16px;\n            height: 16px;\n            padding: 0 4px;\n            border-radius: 8px;\n            background: var(--rd-accent);\n            color: var(--rd-bg-base);\n            font-size: 9px;\n            font-weight: 700;\n            line-height: 16px;\n            text-align: center;\n            display: none;\n            box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);\n        }\n        .rd-page-expand-badge.visible {\n            display: block;\n        }\n        .rd-host-dl-label {\n            overflow: hidden;\n            text-overflow: ellipsis;\n            white-space: nowrap;\n        }\n        .rd-host-dl-btn:hover:not(:disabled) {\n            box-shadow: var(--rd-glass-highlight), var(--rd-shadow-sm), 0 0 20px rgba(110, 177, 255, 0.2);\n            transform: translateY(-1px);\n        }\n        .rd-host-dl-btn:active:not(:disabled) {\n            transform: translateY(0);\n        }\n        .rd-host-dl-btn:disabled,\n        .rd-host-dl-btn.rd-offline {\n            opacity: 0.55;\n            cursor: not-allowed;\n        }\n        .rd-host-dl-btn.rd-busy {\n            cursor: wait;\n        }\n        .rd-host-dl-icon {\n            color: var(--rd-accent);\n            font-size: 14px;\n            line-height: 1;\n        }\n        .rd-host-dl-status {\n            width: 8px;\n            height: 8px;\n            border-radius: 50%;\n            flex-shrink: 0;\n            background: var(--rd-text-secondary);\n            opacity: 0.45;\n        }\n        .rd-host-dl-status[data-status=\"checking\"] {\n            opacity: 0.7;\n            animation: rdHostDlPulse 1.1s ease-in-out infinite;\n        }\n        .rd-host-dl-status[data-status=\"valid\"] {\n            background: var(--rd-success);\n            opacity: 1;\n            box-shadow: 0 0 8px rgba(52, 199, 89, 0.55);\n        }\n        .rd-host-dl-status[data-status=\"invalid\"] {\n            background: var(--rd-warning);\n            opacity: 1;\n        }\n        .rd-host-dl-status[data-status=\"offline\"],\n        .rd-host-dl-status[data-status=\"error\"] {\n            background: var(--rd-danger);\n            opacity: 1;\n        }\n        @keyframes rdHostDlPulse {\n            0%, 100% { opacity: 0.35; transform: scale(0.92); }\n            50% { opacity: 1; transform: scale(1); }\n        }\n        @media (max-width: 640px) {\n            .rd-page-action-bar {\n                top: calc(12px + env(safe-area-inset-top, 0px));\n                right: calc(12px + env(safe-area-inset-right, 0px));\n                left: auto;\n                max-width: calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));\n            }\n            .rd-host-dl-btn {\n                font-size: 11px;\n                padding: 8px 10px;\n                gap: 6px;\n            }\n            .rd-host-dl-label-full {\n                display: none;\n            }\n            .rd-host-dl-label-short {\n                display: inline;\n            }\n        }\n\n        /* Tooltips */\n        #rd-xray-tooltip {\n            position: absolute;\n            background: linear-gradient(135deg, var(--rd-glass-tint), var(--rd-bg-glass)), var(--rd-bg-surface);\n            backdrop-filter: blur(60px);\n            -webkit-backdrop-filter: blur(60px);\n            color: var(--rd-text-primary);\n            padding: 8px 12px;\n            border: 1px solid var(--rd-glass-border);\n            border-radius: var(--rd-radius-sm);\n            z-index: 1000000;\n            pointer-events: none;\n            box-shadow: var(--rd-shadow);\n            opacity: 0;\n            transition: opacity 0.2s ease;\n            white-space: nowrap;\n            transform: translateY(-100%);\n            margin-top: -6px;\n            font-weight: 500;\n            line-height: 1.4;\n            font-size: 11px;\n        }\n        #rd-xray-tooltip.visible {\n            opacity: 1;\n        }\n        #rd-sel-tooltip {\n            position: absolute;\n            z-index: 9999999;\n            background: linear-gradient(135deg, var(--rd-glass-tint), var(--rd-bg-glass)), var(--rd-bg-surface);\n            backdrop-filter: blur(60px);\n            -webkit-backdrop-filter: blur(60px);\n            color: var(--rd-accent);\n            border: 1px solid var(--rd-glass-border);\n            border-radius: var(--rd-radius-sm);\n            padding: 6px 14px;\n            font-size: 12px;\n            font-weight: bold;\n            cursor: pointer;\n            box-shadow: var(--rd-shadow);\n            display: none;\n            transform: translate(-50%, -100%);\n            margin-top: -8px;\n            transition: all 0.2s ease;\n        }\n        #rd-sel-tooltip.show {\n            display: block;\n            animation: popIn 0.2s ease forwards;\n        }\n\n        /* Toasts */\n        #rd-toast-container {\n            position: fixed;\n            bottom: 100px;\n            left: 50%;\n            transform: translateX(-50%);\n            z-index: 9999999;\n            display: flex;\n            flex-direction: column;\n            gap: 8px;\n            pointer-events: none;\n        }\n        .rd-toast {\n            background: var(--rd-accent);\n            color: #111;\n            padding: 10px 20px;\n            border-radius: 20px;\n            font-size: 12px;\n            font-weight: bold;\n            box-shadow: var(--rd-shadow);\n            animation: toastIn 0.3s ease forwards;\n        }\n        .rd-toast.error {\n            background: var(--rd-danger);\n        }\n\n        /* Modals */\n        .rd-modal-overlay {\n            position: fixed;\n            inset: 0;\n            width: 100%;\n            height: 100%;\n            background: rgba(0, 0, 0, 0.6);\n            z-index: 9999999;\n            display: flex;\n            align-items: center;\n            justify-content: center;\n            backdrop-filter: blur(8px);\n            -webkit-backdrop-filter: blur(8px);\n        }\n        .rd-modal {\n            background: var(--rd-bg-base);\n            border-radius: var(--rd-radius-lg);\n            width: 90%;\n            max-width: 500px;\n            max-height: 80vh;\n            display: flex;\n            flex-direction: column;\n            box-shadow: var(--rd-shadow);\n            border: 1px solid var(--rd-glass-border);\n        }\n        .rd-modal-header {\n            padding: 16px;\n            border-bottom: 1px solid var(--rd-glass-border);\n            font-weight: bold;\n            font-size: 15px;\n            color: var(--rd-text-primary);\n            display: flex;\n            justify-content: space-between;\n            align-items: center;\n        }\n        .rd-modal-content {\n            padding: 16px;\n            overflow-y: auto;\n            flex-grow: 1;\n            display: flex;\n            flex-direction: column;\n            gap: 6px;\n        }\n        .rd-modal-footer {\n            padding: 16px;\n            border-top: 1px solid var(--rd-glass-border);\n            display: flex;\n            gap: 10px;\n            background: var(--rd-bg-glass);\n        }\n        .rd-file-row {\n            display: flex;\n            align-items: center;\n            gap: 10px;\n            padding: 8px 10px;\n            border-bottom: 1px solid rgba(255, 255, 255, 0.05);\n            font-size: 11px;\n            cursor: pointer;\n            border-radius: var(--rd-radius-xs);\n            transition: background 0.2s ease;\n        }\n        .rd-file-row:hover {\n            background: var(--rd-bg-glass-hover);\n        }\n\n        /* Media player */\n        #rd-media-window {\n            position: fixed;\n            bottom: 30px;\n            left: 30px;\n            width: 420px;\n            background: var(--rd-bg-base);\n            border-radius: var(--rd-radius-lg);\n            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);\n            border: 1px solid var(--rd-glass-border);\n            z-index: 9999999;\n            display: flex;\n            flex-direction: column;\n            overflow: hidden;\n            resize: both;\n            min-width: 280px;\n            min-height: 180px;\n        }\n        #rd-media-drag-handle {\n            background: rgba(255, 255, 255, 0.06);\n            backdrop-filter: blur(60px);\n            -webkit-backdrop-filter: blur(60px);\n            padding: 10px 14px;\n            cursor: move;\n            font-weight: bold;\n            font-size: 12px;\n            color: var(--rd-text-primary);\n            display: flex;\n            justify-content: space-between;\n            border-bottom: 1px solid var(--rd-glass-border);\n            align-items: center;\n        }\n        .rd-media-controls {\n            display: flex;\n            gap: 8px;\n            align-items: center;\n        }\n        .rd-media-btn {\n            cursor: pointer;\n            background: var(--rd-bg-glass);\n            border-radius: 50%;\n            width: 26px;\n            height: 26px;\n            display: flex;\n            align-items: center;\n            justify-content: center;\n            font-size: 13px;\n            transition: background 0.2s ease;\n            border: 1px solid var(--rd-glass-border);\n            color: inherit;\n            font-family: inherit;\n            padding: 0;\n        }\n        .rd-media-btn:hover {\n            background: var(--rd-bg-glass-hover);\n        }\n        #rd-media-window.rd-fullscreen {\n            width: 100vw;\n            height: 100vh;\n            top: 0;\n            left: 0;\n            border-radius: 0;\n            resize: none;\n            z-index: 99999999;\n        }\n        #rd-media-window.rd-fullscreen #rd-media-drag-handle {\n            cursor: default;\n        }\n\n        /* Drag state */\n        .rd-drag-active {\n            outline: 3px dashed var(--rd-accent);\n            outline-offset: -4px;\n            opacity: 0.9;\n        }\n\n        /* Scrollbar */\n        #rd-ui-container ::-webkit-scrollbar {\n            width: 6px;\n            height: 6px;\n        }\n        #rd-ui-container ::-webkit-scrollbar-track {\n            background: transparent;\n        }\n        #rd-ui-container ::-webkit-scrollbar-thumb {\n            background: var(--rd-glass-border);\n            border-radius: 3px;\n        }\n        #rd-ui-container ::-webkit-scrollbar-thumb:hover {\n            background: var(--rd-text-secondary);\n        }\n\n        /* Animations */\n        @keyframes toastIn {\n            from { transform: translateY(20px) scale(0.9); opacity: 0; }\n            to { transform: translateY(0) scale(1); opacity: 1; }\n        }\n        @keyframes toastOut {\n            from { transform: translateY(0) scale(1); opacity: 1; }\n            to { transform: translateY(-20px) scale(0.9); opacity: 0; }\n        }\n        @keyframes popIn {\n            0% { transform: scale(0.8) translate(-50%, -100%); opacity: 0; }\n            100% { transform: scale(1) translate(-50%, -100%); opacity: 1; }\n        }\n");
 
 // Config Module
 // =========================================================================
@@ -1087,21 +106,30 @@ const Config = {
 
   getKey() {
     const gmKey = GM_getValue("rd_api_key", "");
-    if (gmKey) return gmKey;
-    const lsKey = localStorage.getItem("rd_api_key_backup");
-    return lsKey || "";
+    // Older releases copied the token into every matched page's localStorage.
+    // That storage is visible to the page itself, unlike userscript GM storage.
+    // Clear the legacy per-origin copy whenever possible, but never read it.
+    try {
+      localStorage.removeItem("rd_api_key_backup");
+    } catch (_) {
+      // Storage may be unavailable on privacy-restricted pages.
+    }
+    return gmKey || "";
   },
 
   saveKey(key) {
     if (!key || key.trim().length < 5) return;
     GM_setValue("rd_api_key", key.trim());
-    localStorage.setItem("rd_api_key_backup", key.trim());
     State.apiKey = key.trim();
   },
 
   clearKey() {
     GM_setValue("rd_api_key", "");
-    localStorage.removeItem("rd_api_key_backup");
+    try {
+      localStorage.removeItem("rd_api_key_backup");
+    } catch (_) {
+      // See saveKey: a blocked localStorage must not prevent logout.
+    }
     State.apiKey = "";
   },
 
@@ -1121,7 +149,8 @@ const Config = {
     if (State.dynamicHosts && State.dynamicHosts.length) {
       State.dynamicHosts.forEach((h) => {
         if (!h || typeof h !== "string") return;
-        const escaped = h.replace(/\./g, "\\.");
+        // API-supplied host names are literal data, not regex source.
+        const escaped = h.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
         // BASE_HOSTS already has a path-aware pattern for this domain (e.g.
         // rapidgator.net/file/…). OR-ing the bare domain would match every
         // nav/login/article link on the host and spam ⚡ icons.
@@ -1132,7 +161,10 @@ const Config = {
     }
 
     if (State.settings && State.settings.customHosts) {
-      State.settings.customHosts
+      const customHosts = typeof State.settings.customHosts === "string"
+        ? State.settings.customHosts
+        : "";
+      customHosts
         .split(",")
         .map((h) => h.trim())
         .filter(Boolean)
@@ -1147,7 +179,14 @@ const Config = {
         });
     }
 
-    return new RegExp("\\b(" + allHosts.join("|") + ")", "i");
+    try {
+      return new RegExp("\\b(" + allHosts.join("|") + ")", "i");
+    } catch (e) {
+      // A malformed custom-host entry is persisted user input. It must not
+      // prevent State initialization (and the entire dashboard) from loading.
+      // Retain the known-safe built-in patterns until the setting is corrected.
+      return new RegExp("\\b(" + this.BASE_HOSTS.join("|") + ")", "i");
+    }
   },
 
   /**
@@ -1281,8 +320,19 @@ const Config = {
     State.apiKey = Config.getKey();
     State.isMobile = Config.isMobile;
 
-    // Validate and load settings
-    const savedSettings = JSON.parse(GM_getValue('rd_settings', '{}'));
+    // A malformed value in userscript storage must not prevent the whole
+    // dashboard from loading. This can happen after a manual backup restore or
+    // an interrupted userscript-manager write.
+    let savedSettings = {};
+    try {
+        const storedSettings = JSON.parse(GM_getValue('rd_settings', '{}'));
+        savedSettings = storedSettings && typeof storedSettings === 'object' && !Array.isArray(storedSettings)
+            ? storedSettings
+            : {};
+    } catch (_) {
+        // Keep the corrupt value untouched; migrateSettings supplies defaults
+        // and the next normal settings save will replace it safely.
+    }
     State.settings = migrateSettings(savedSettings);
 
     if (State.settings.rememberLastTab) {
@@ -1299,7 +349,10 @@ const Config = {
     } catch(e) { State.linkHistory = []; }
 
     // Load dynamic hosts
-    try { State.dynamicHosts = JSON.parse(GM_getValue('rd_dynamic_hosts', '[]')); } catch(e) { State.dynamicHosts = []; }
+    try {
+        const savedHosts = JSON.parse(GM_getValue('rd_dynamic_hosts', '[]'));
+        State.dynamicHosts = Array.isArray(savedHosts) ? savedHosts.filter(h => typeof h === 'string') : [];
+    } catch(e) { State.dynamicHosts = []; }
     const savedHostsAt = parseInt(GM_getValue('rd_hosts_updated_at', '0'), 10);
     if (savedHostsAt > 0) State.hostsUpdatedAt = savedHostsAt;
 
@@ -1329,7 +382,12 @@ const Config = {
     function migrateSettings(raw) {
         const settings = {};
         for (const key of Object.keys(Config.defaultSettings)) {
-            settings[key] = raw && Object.prototype.hasOwnProperty.call(raw, key) ? raw[key] : Config.defaultSettings[key];
+            const value = raw && Object.prototype.hasOwnProperty.call(raw, key) ? raw[key] : undefined;
+            // Settings are consumed as strings/booleans without defensive
+            // checks, so ignore stale or hand-edited wrong-type values.
+            settings[key] = typeof value === typeof Config.defaultSettings[key]
+                ? value
+                : Config.defaultSettings[key];
         }
         return settings;
     }
@@ -1392,11 +450,41 @@ const Config = {
     }
 
     function formatBytes(bytes) {
-        if (!bytes || bytes === 0) return '0 B';
+        const value = Number(bytes);
+        if (!Number.isFinite(value) || value <= 0) return '0 B';
         const k = 1024;
         const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-        const i = Math.floor(Math.log(bytes) / Math.log(k));
-        return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+        const i = Math.min(sizes.length - 1, Math.floor(Math.log(value) / Math.log(k)));
+        return parseFloat((value / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+    }
+
+    // URLs from Real-Debrid and imported history eventually reach window.open,
+    // media elements, or privileged GM_xmlhttpRequest calls. Do not treat
+    // storage/import data as trusted: only ordinary web URLs are valid for
+    // those sinks. (Magnet URIs have a separate, submit-only path.)
+    function isSafeRemoteUrl(value) {
+        if (typeof value !== 'string') return false;
+        try {
+            const url = new URL(value);
+            return url.protocol === 'https:' || url.protocol === 'http:';
+        } catch (_) {
+            return false;
+        }
+    }
+
+    function isSafeHistorySourceUrl(value) {
+        return isSafeRemoteUrl(value) ||
+            (typeof value === 'string' && /^magnet:\?[^\s]+$/i.test(value));
+    }
+
+    function openRemoteUrl(value, target = '_blank') {
+        if (!isSafeRemoteUrl(value)) {
+            UI.showToast('Blocked an unsafe URL', 'error');
+            return null;
+        }
+        return target === '_blank'
+            ? window.open(value, target, 'noopener')
+            : window.open(value, target);
     }
 
     function decodeBase64Heuristic(text) {
@@ -1441,20 +529,32 @@ const Config = {
     const Updates = {
         _fetchScript() {
             return new Promise((resolve) => {
-                GM_xmlhttpRequest({
-                    method: 'GET',
-                    url: Config.UPDATE_URL + '?t=' + Date.now(),
-                    onload: (resp) => {
-                        if (resp.status >= 400) {
-                            return resolve({ ok: false, error: 'HTTP ' + resp.status });
-                        }
-                        const version = parseUserscriptVersion(resp.responseText);
-                        if (!version) return resolve({ ok: false, error: 'Could not parse version' });
-                        resolve({ ok: true, version });
-                    },
-                    onerror: () => resolve({ ok: false, error: 'Network error' }),
-                    ontimeout: () => resolve({ ok: false, error: 'Request timed out' })
-                });
+                let settled = false;
+                const finish = (result) => {
+                    if (settled) return;
+                    settled = true;
+                    resolve(result);
+                };
+                try {
+                    GM_xmlhttpRequest({
+                        method: 'GET',
+                        url: Config.UPDATE_URL + '?t=' + Date.now(),
+                        timeout: 15000,
+                        onload: (resp) => {
+                            if (!resp || resp.status < 200 || resp.status >= 300) {
+                                return finish({ ok: false, error: 'HTTP ' + (resp ? resp.status : 0) });
+                            }
+                            const version = parseUserscriptVersion(resp.responseText);
+                            if (!version) return finish({ ok: false, error: 'Could not parse version' });
+                            finish({ ok: true, version });
+                        },
+                        onerror: () => finish({ ok: false, error: 'Network error' }),
+                        onabort: () => finish({ ok: false, error: 'Request cancelled' }),
+                        ontimeout: () => finish({ ok: false, error: 'Request timed out' })
+                    });
+                } catch (_) {
+                    finish({ ok: false, error: 'Could not start request' });
+                }
             });
         },
 
@@ -1542,6 +642,9 @@ const Config = {
         //   server     5xx
         //   http       other >=400
         //   network    GM_xmlhttpRequest transport failure
+        //   timeout    GM_xmlhttpRequest exceeded its timeout
+        //   aborted    GM_xmlhttpRequest was cancelled by the browser/manager
+        //   stale      API key changed while this operation was queued
         //   parse      response was not JSON
         //   nokey      no API key configured at call time
         //   file       local FileReader failure before upload
@@ -1566,6 +669,9 @@ const Config = {
                 server: 'Real-Debrid is temporarily unavailable — try again soon',
                 http: res && res.error ? String(res.error) : '',
                 network: 'Network error — check your connection',
+                timeout: 'Request timed out — check your connection and try again',
+                aborted: 'Request was cancelled',
+                stale: 'Request was cancelled because the API key changed',
                 parse: 'Unexpected response from Real-Debrid',
                 nokey: 'Add your Real-Debrid API key in Settings',
                 file: 'Could not read the selected file'
@@ -1574,13 +680,22 @@ const Config = {
         },
 
         /** Shared GM_xmlhttpRequest onload/onerror pipeline for JSON endpoints. */
-        _responseHandler(resolve, retryFn) {
+        _responseHandler(resolve, retryFn, requestKey) {
             const finish = (result) => resolve(result);
             const onload = (resp) => {
-                const status = resp.status;
+                const status = Number(resp && resp.status) || 0;
+
+                // Some userscript managers report a failed connection through
+                // onload with a zero status instead of calling onerror.
+                if (status === 0) {
+                    return finish(API._error('network', 'Network Error'));
+                }
 
                 if (status === 401 || status === 403) {
-                    Config.clearKey();
+                    // An older request may finish after the user has replaced
+                    // their key. Never erase the newly saved credential for an
+                    // authentication response belonging to the old one.
+                    if (requestKey === undefined || State.apiKey === requestKey) Config.clearKey();
                     return finish(API._error('auth', 'Auth Error'));
                 }
 
@@ -1613,7 +728,9 @@ const Config = {
             };
             return {
                 onload: onload,
-                onerror: () => finish(API._error('network', 'Network Error'))
+                onerror: () => finish(API._error('network', 'Network Error')),
+                ontimeout: () => finish(API._error('timeout', 'Request Timed Out')),
+                onabort: () => finish(API._error('aborted', 'Request Cancelled'))
             };
         },
 
@@ -1640,12 +757,20 @@ const Config = {
             }
         },
 
-        request(method, endpoint, data, _retried) {
+        request(method, endpoint, data, _retried, _reuseSlot) {
             if (!State.apiKey) return Promise.resolve(API._error('nokey', 'No API Key'));
+            // Keep a request bound to the credential it was created with. A
+            // queued request must not silently run under an account selected
+            // later in the same tab.
+            const requestKey = State.apiKey;
 
-            return this._enqueue(() => new Promise((resolve) => {
+            const send = () => new Promise((resolve) => {
+                if (State.apiKey !== requestKey) {
+                    resolve(API._error('stale', 'API Key Changed'));
+                    return;
+                }
                 const url = this._BASE + endpoint;
-                const headers = { 'Authorization': 'Bearer ' + State.apiKey };
+                const headers = { 'Authorization': 'Bearer ' + requestKey };
                 let body = undefined;
 
                 if ((method === 'POST' || method === 'PUT') && data) {
@@ -1655,17 +780,41 @@ const Config = {
 
                 const handlers = API._responseHandler(resolve, _retried
                     ? null
-                    : () => API.request(method, endpoint, data, true));
+                    // A retry belongs to this queued request. Re-enqueueing it
+                    // would deadlock at an API limit of one: this request waits
+                    // for its retry while still occupying the only queue slot.
+                    : () => API.requestWithKey(method, endpoint, data, requestKey, true, true), requestKey);
 
-                GM_xmlhttpRequest({
-                    method: method,
-                    url: url,
-                    headers: headers,
-                    data: body,
-                    onload: handlers.onload,
-                    onerror: handlers.onerror
-                });
-            }));
+                try {
+                    GM_xmlhttpRequest({
+                        method: method,
+                        url: url,
+                        headers: headers,
+                        data: body,
+                        timeout: 30000,
+                        onload: handlers.onload,
+                        onerror: handlers.onerror,
+                        ontimeout: handlers.ontimeout,
+                        onabort: handlers.onabort
+                    });
+                } catch (_) {
+                    handlers.onerror();
+                }
+            });
+
+            // Retries retain the slot already acquired by their original
+            // request, avoiding self-queue deadlocks while preserving normal
+            // rate limiting for every fresh request.
+            return _reuseSlot ? send() : this._enqueue(send);
+        },
+
+        // Internal retry entry point. It preserves the original key instead
+        // of accidentally retrying under a key saved during Retry-After.
+        requestWithKey(method, endpoint, data, requestKey, _retried, _reuseSlot) {
+            if (!requestKey || State.apiKey !== requestKey) return Promise.resolve(API._error('stale', 'API Key Changed'));
+            // request() snapshots State.apiKey. It is safe here because the
+            // equality check above guarantees it is the original credential.
+            return this.request(method, endpoint, data, _retried, _reuseSlot);
         },
 
         get(endpoint) {
@@ -1744,13 +893,29 @@ const Config = {
             return this.get('/traffic/details');
         },
 
-        upload(endpoint, file, _retried) {
+        upload(endpoint, file, _retried, _reuseSlot) {
             if (!State.apiKey) return Promise.resolve(API._error('nokey', 'No API Key'));
+            const requestKey = State.apiKey;
 
-            return this._enqueue(() => new Promise((resolve) => {
-                const reader = new FileReader();
+            const send = () => new Promise((resolve) => {
+                if (State.apiKey !== requestKey) {
+                    resolve(API._error('stale', 'API Key Changed'));
+                    return;
+                }
+                let reader;
+                try {
+                    reader = new FileReader();
+                } catch (_) {
+                    resolve(API._error('file', 'File Read Error'));
+                    return;
+                }
                 reader.onload = () => {
+                    try {
                     const arrayBuffer = reader.result;
+                    if (!(arrayBuffer instanceof ArrayBuffer)) {
+                        resolve(API._error('file', 'File Read Error'));
+                        return;
+                    }
                     const uint8 = new Uint8Array(arrayBuffer);
                     const boundary = '----RDSuite' + Date.now().toString(36) + Math.random().toString(36).slice(2);
                     const encoder = new TextEncoder();
@@ -1772,25 +937,46 @@ const Config = {
 
                     const handlers = API._responseHandler(resolve, _retried
                         ? null
-                        : () => API.upload(endpoint, file, true));
+                        : () => API.uploadWithKey(endpoint, file, requestKey, true, true), requestKey);
 
-                    GM_xmlhttpRequest({
-                        method: 'PUT',
-                        url: this._BASE + endpoint,
-                        headers: {
-                            'Authorization': 'Bearer ' + State.apiKey,
-                            'Content-Type': 'multipart/form-data; boundary=' + boundary
-                        },
-                        data: body.buffer,
-                        onload: handlers.onload,
-                        onerror: handlers.onerror
-                    });
+                    try {
+                        GM_xmlhttpRequest({
+                            method: 'PUT',
+                            url: this._BASE + endpoint,
+                            headers: {
+                                'Authorization': 'Bearer ' + requestKey,
+                                'Content-Type': 'multipart/form-data; boundary=' + boundary
+                            },
+                            data: body.buffer,
+                            timeout: 30000,
+                            onload: handlers.onload,
+                            onerror: handlers.onerror,
+                            ontimeout: handlers.ontimeout,
+                            onabort: handlers.onabort
+                        });
+                    } catch (_) {
+                        handlers.onerror();
+                    }
+                    } catch (_) {
+                        resolve(API._error('file', 'File Read Error'));
+                    }
                 };
                 reader.onerror = () => {
                     resolve(API._error('file', 'File Read Error'));
                 };
-                reader.readAsArrayBuffer(file);
-            }));
+                try {
+                    reader.readAsArrayBuffer(file);
+                } catch (_) {
+                    resolve(API._error('file', 'File Read Error'));
+                }
+            });
+
+            return _reuseSlot ? send() : this._enqueue(send);
+        },
+
+        uploadWithKey(endpoint, file, requestKey, _retried, _reuseSlot) {
+            if (!requestKey || State.apiKey !== requestKey) return Promise.resolve(API._error('stale', 'API Key Changed'));
+            return this.upload(endpoint, file, _retried, _reuseSlot);
         }
     };
 
@@ -2075,14 +1261,25 @@ const Config = {
                 if (e.key === 'Escape') {
                     // Cascade: modal -> fullscreen -> media -> dashboard
                     const modal = document.querySelector('.rd-modal-overlay');
-                    if (modal) { modal.remove(); return; }
+                    if (modal) {
+                        if (typeof modal._rdClose === 'function') modal._rdClose();
+                        else modal.remove();
+                        return;
+                    }
                     const fullscreen = document.querySelector('#rd-media-window.rd-fullscreen');
                     if (fullscreen) { fullscreen.classList.remove('rd-fullscreen'); return; }
                     const media = document.querySelector('#rd-media-window');
-                    if (media) { media.remove(); return; }
+                    // Media.close() also unregisters document-level drag and
+                    // keyboard listeners and revokes subtitle object URLs.
+                    // Removing the node directly leaves those resources alive.
+                    if (media) {
+                        if (typeof Media !== 'undefined' && Media.close) Media.close();
+                        else media.remove();
+                        return;
+                    }
                     if (State.isExpanded) { UI.toggleDashboard(false); return; }
                 }
-                if (Config.matchesShortcut(e, State.settings.toggleShortcut)) {
+                if (!isTypingInField(e.target) && Config.matchesShortcut(e, State.settings.toggleShortcut)) {
                     e.preventDefault();
                     UI.toggleDashboard(!State.isExpanded);
                 }
@@ -2096,10 +1293,9 @@ const Config = {
             // Visibility change — pause/resume torrent polling
             UI._visibilityChangeHandler = () => {
                 if (document.hidden) {
-                    if (State.torrentRefreshInterval) {
-                        clearInterval(State.torrentRefreshInterval);
-                        State.torrentRefreshInterval = null;
-                    }
+                    // Torrent polling is owned by Tabs.Torrents, not State.
+                    // Stop the actual interval while the tab is backgrounded.
+                    if (Tabs.Torrents && Tabs.Torrents.stopPolling) Tabs.Torrents.stopPolling();
                 } else {
                     if (State.isExpanded && State.currentTab === Config.TAB_KEYS.TORRENTS && Tabs.Torrents && Tabs.Torrents.startPolling) {
                         Tabs.Torrents.startPolling();
@@ -2158,11 +1354,11 @@ const Config = {
                 id: 'rd-fab-queue-badge',
                 textContent: ''
             });
-            const fabAttrs = { className: fabClass, style: 'position:relative;' };
+            const fabAttrs = { className: fabClass, type: 'button', style: 'position:relative;', 'aria-label': 'Open RD Suite dashboard', 'aria-expanded': 'false' };
             if (!State.isMobile) {
                 fabAttrs.title = 'RD Suite (' + formatShortcut(State.settings.toggleShortcut) + ')';
             }
-            const fab = DOM.create('div', fabAttrs, [
+            const fab = DOM.create('button', fabAttrs, [
                 DOM.create('span', {}, [DOM.iconSvg('lightning')]),
                 badge,
                 queueBadge
@@ -2185,8 +1381,11 @@ const Config = {
             container.style.cssText = 'position:fixed;z-index:999999;top:50%;left:50%;transform:translate(-50%,-50%);';
 
             const input = DOM.create('input', {
-                type: 'text',
+                id: 'rd-api-key-input',
+                type: 'password',
                 placeholder: 'Paste your API key here...',
+                autocomplete: 'off',
+                'aria-describedby': 'rd-api-key-help',
                 className: 'rd-textarea',
                 style: 'height:auto;padding:10px;font-family:monospace;font-size:13px;'
             });
@@ -2195,7 +1394,8 @@ const Config = {
                 style: 'background:var(--rd-bg-base);border:1px solid var(--rd-glass-border);border-radius:var(--rd-radius-lg);padding:24px;width:340px;display:flex;flex-direction:column;gap:14px;box-shadow:var(--rd-shadow);'
             }, [
                 DOM.create('div', { style: 'font-size:16px;font-weight:bold;color:var(--rd-text-primary);', textContent: 'Setup Required' }),
-                DOM.create('div', { style: 'font-size:12px;color:var(--rd-text-secondary);line-height:1.5;', textContent: 'Enter your Real-Debrid API key to get started.' }),
+                DOM.create('label', { for: 'rd-api-key-input', style: 'font-size:12px;color:var(--rd-text-secondary);line-height:1.5;', textContent: 'Enter your Real-Debrid API key to get started.' }),
+                DOM.create('div', { id: 'rd-api-key-help', style: 'font-size:11px;color:var(--rd-text-secondary);', textContent: 'Your key is stored only in your userscript manager.' }),
                 input,
                 DOM.create('button', {
                     className: 'rd-input-btn primary',
@@ -2251,7 +1451,9 @@ const Config = {
             const tabsEl = document.querySelector('.rd-tabs');
             if (tabsEl) {
                 tabsEl.querySelectorAll('.rd-tab').forEach(tb => {
-                    tb.classList.toggle('active', tb.dataset.tab === key);
+                    const active = tb.dataset.tab === key;
+                    tb.classList.toggle('active', active);
+                    tb.setAttribute('aria-selected', String(active));
                 });
             }
 
@@ -2373,9 +1575,11 @@ const Config = {
                         style: 'margin:0;padding:2px 8px;font-size:12px;min-width:28px;',
                         onClick: () => UI.showShortcutsModal()
                     }),
-                    DOM.create('span', {
+                    DOM.create('button', {
+                        type: 'button',
                         textContent: '\u2715',
-                        style: 'cursor:pointer;color:var(--rd-text-secondary);font-size:16px;padding:4px 8px;',
+                        'aria-label': 'Close dashboard',
+                        style: 'cursor:pointer;color:var(--rd-text-secondary);font-size:16px;padding:4px 8px;background:none;border:0;',
                         className: 'rd-close-btn',
                         onClick: () => UI.toggleDashboard(false)
                     })
@@ -2391,7 +1595,7 @@ const Config = {
                 { key: Config.TAB_KEYS.SETTINGS, label: 'Settings' }
             ];
 
-            const tabs = DOM.create('div', { className: 'rd-tabs' });
+            const tabs = DOM.create('div', { className: 'rd-tabs', role: 'tablist', 'aria-label': 'RD Suite sections' });
             tabDefs.forEach(t => {
                 const tabChildren = [DOM.text(t.label)];
                 if (t.badge) {
@@ -2402,9 +1606,14 @@ const Config = {
                         style: 'color:var(--rd-accent);font-size:10px;'
                     }));
                 }
-                const tab = DOM.create('div', {
+                const isActive = State.currentTab === t.key;
+                const tab = DOM.create('button', {
+                    type: 'button',
                     className: 'rd-tab' + (State.currentTab === t.key ? ' active' : ''),
                     dataset: { tab: t.key },
+                    role: 'tab',
+                    'aria-selected': String(isActive),
+                    'aria-controls': 'rd-content-area',
                     onClick: () => UI.switchTab(t.key)
                 }, tabChildren);
                 tabs.appendChild(tab);
@@ -2472,6 +1681,8 @@ const Config = {
 
             const toast = DOM.create('div', {
                 className: 'rd-toast' + (type === 'error' ? ' error' : ''),
+                role: type === 'error' ? 'alert' : 'status',
+                'aria-live': type === 'error' ? 'assertive' : 'polite',
                 textContent: msg
             });
             toastContainer.appendChild(toast);
@@ -2541,20 +1752,24 @@ const Config = {
         },
 
         showModal(title, contentElements, footerElements) {
-            const closeBtn = DOM.create('span', {
+            const previousFocus = document.activeElement;
+            const titleId = 'rd-modal-title-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+            const closeBtn = DOM.create('button', {
+                type: 'button',
                 textContent: '\u2715',
-                style: 'cursor:pointer;color:var(--rd-text-secondary);font-size:16px;padding:4px;'
+                'aria-label': 'Close dialog',
+                style: 'cursor:pointer;color:var(--rd-text-secondary);font-size:16px;padding:4px;background:none;border:0;'
             });
 
             const modalHeader = DOM.create('div', { className: 'rd-modal-header' }, [
-                DOM.create('span', { textContent: title }),
+                DOM.create('span', { id: titleId, textContent: title }),
                 closeBtn
             ]);
 
             const modalContent = DOM.create('div', { className: 'rd-modal-content' }, contentElements || []);
             const modalFooter = DOM.create('div', { className: 'rd-modal-footer' }, footerElements || []);
 
-            const modal = DOM.create('div', { className: 'rd-modal' }, [
+            const modal = DOM.create('div', { className: 'rd-modal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId }, [
                 modalHeader,
                 modalContent,
                 modalFooter
@@ -2565,7 +1780,9 @@ const Config = {
             function close() {
                 if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
                 document.removeEventListener('keydown', escHandler);
+                if (previousFocus && previousFocus.isConnected && typeof previousFocus.focus === 'function') previousFocus.focus();
             }
+            overlay._rdClose = close;
 
             function escHandler(e) {
                 if (e.key === 'Escape') {
@@ -2580,6 +1797,8 @@ const Config = {
             document.addEventListener('keydown', escHandler);
 
             document.body.appendChild(overlay);
+            const initialFocus = modal.querySelector('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+            (initialFocus || modal).focus();
 
             return { overlay, modal, close };
         },
@@ -2705,9 +1924,12 @@ const Config = {
             return cached.url;
         }
 
-        const res = await API.post('/unrestrict/link', { link: url });
-        if (!res.ok) {
-            addToHistory({ type: 'error', msg: API.describeError(res, 'Unrestrict failed'), sourceUrl: url });
+        let res = await API.post('/unrestrict/link', { link: url });
+        if (!res.ok || !res.data || typeof res.data.download !== 'string' || !res.data.download) {
+            if (res.ok) res = API._error('parse', 'Missing download URL');
+            const message = API.describeError(res, 'Unrestrict failed');
+            addToHistory({ type: 'error', msg: message, sourceUrl: url });
+            if (!silent) UI.showToast(message, 'error');
             return null;
         }
         const dlUrl = res.data.download;
@@ -2727,13 +1949,13 @@ const Config = {
     }
 
     function applyDefaultAction(url) {
-        if (State.settings.defaultAction === 'dl') window.open(url, '_blank');
+        if (State.settings.defaultAction === 'dl') openRemoteUrl(url);
         else if (State.settings.defaultAction === 'copy') UI.copyToClipboard(url);
     }
 
     async function unrestrictLinkOrFolder(url, silent = false, filter = null, callback = null) {
         const res = await API.post('/unrestrict/link', { link: url });
-        if (res.ok && res.data && res.data.download) {
+        if (res.ok && res.data && typeof res.data.download === 'string' && res.data.download) {
             const dlUrl = res.data.download;
             addToHistory({
                 type: 'success', name: res.data.filename,
@@ -2749,16 +1971,21 @@ const Config = {
         if (folderRes.ok && Array.isArray(folderRes.data)) {
             let firstUrl = null;
             for (const childUrl of folderRes.data) {
+                if (typeof childUrl !== 'string' || !childUrl) continue;
                 if (filter && !filter.test(childUrl)) continue;
                 const childDl = await unrestrictLink(childUrl, silent);
                 if (!firstUrl && childDl) firstUrl = childDl;
             }
-            if (callback && firstUrl) callback(firstUrl);
-            return firstUrl;
+            if (firstUrl) {
+                if (callback) callback(firstUrl);
+                return firstUrl;
+            }
         }
         // Both endpoints failed — the direct-link attempt carries the
         // meaningful diagnosis (the folder fallback is just a retry shape).
-        addToHistory({ type: 'error', msg: API.describeError(res, 'Could not unrestrict this link'), sourceUrl: url });
+        const message = API.describeError(res, 'Could not unrestrict this link');
+        addToHistory({ type: 'error', msg: message, sourceUrl: url });
+        if (!silent) UI.showToast(message, 'error');
         if (callback) callback(null);
         return null;
     }
@@ -2787,30 +2014,37 @@ const Config = {
     // --- CRUD functions ---
 
     async function deleteTorrent(id) {
-        const { ok } = await API.del('/torrents/delete/' + id);
-        if (ok) {
+        const res = await API.del('/torrents/delete/' + id);
+        if (res.ok) {
             State.cachedTorrents = State.cachedTorrents.filter(t => t.id !== id);
             if (State.currentTab === Config.TAB_KEYS.TORRENTS) Tabs.Torrents.refresh();
             UI.showToast('Torrent deleted');
+        } else {
+            UI.showToast(API.describeError(res, 'Could not delete torrent'), 'error');
         }
     }
 
     async function deleteCloudItem(id) {
-        const { ok } = await API.del('/downloads/delete/' + id);
-        if (ok) {
+        const res = await API.del('/downloads/delete/' + id);
+        if (res.ok) {
             State.cachedCloud = State.cachedCloud.filter(c => c.id !== id);
             if (State.currentTab === Config.TAB_KEYS.CLOUD) Tabs.Cloud.refresh();
             UI.showToast('Removed from cloud');
+        } else {
+            UI.showToast(API.describeError(res, 'Could not remove cloud item'), 'error');
         }
     }
 
     async function cleanupTorrents() {
         const dead = State.cachedTorrents.filter(t => t.status === 'dead' || t.status === 'error');
         if (dead.length === 0) return UI.showToast('Nothing to clean');
-        await Promise.all(dead.map(t => API.del('/torrents/delete/' + t.id)));
-        State.cachedTorrents = State.cachedTorrents.filter(t => t.status !== 'dead' && t.status !== 'error');
+        const results = await Promise.all(dead.map(t => API.del('/torrents/delete/' + t.id)));
+        const deletedIds = new Set(dead.filter((_, i) => results[i].ok).map(t => t.id));
+        State.cachedTorrents = State.cachedTorrents.filter(t => !deletedIds.has(t.id));
         if (State.currentTab === Config.TAB_KEYS.TORRENTS) Tabs.Torrents.refresh();
-        UI.showToast('Cleaned ' + dead.length + ' dead torrents');
+        const failed = results.length - deletedIds.size;
+        if (deletedIds.size) UI.showToast('Cleaned ' + deletedIds.size + ' dead torrents');
+        if (failed) UI.showToast(failed + ' torrent' + (failed === 1 ? '' : 's') + ' could not be deleted', 'error');
     }
 
     async function convertPoints() {
@@ -2850,14 +2084,29 @@ const Config = {
         const endpoint = host ? '/torrents/addMagnet?host=' + encodeURIComponent(host) : '/torrents/addMagnet';
         const magnetRes = await API.post(endpoint, { magnet: magnet });
         if (!magnetRes.ok) {
-            addToHistory({ type: 'error', msg: 'Magnet Error — ' + API.describeError(magnetRes, 'Magnet failed'), sourceUrl: magnet });
+            const message = 'Magnet Error — ' + API.describeError(magnetRes, 'Magnet failed');
+            addToHistory({ type: 'error', msg: message, sourceUrl: magnet });
+            if (!State.queueProcessing) UI.showToast(message, 'error');
             return;
         }
 
+        if (!magnetRes.data || (typeof magnetRes.data.id !== 'string' && typeof magnetRes.data.id !== 'number') || magnetRes.data.id === '') {
+            const invalidRes = API._error('parse', 'Missing torrent ID');
+            const message = 'Magnet Error — ' + API.describeError(invalidRes, 'Magnet failed');
+            addToHistory({ type: 'error', msg: message, sourceUrl: magnet });
+            if (!State.queueProcessing) UI.showToast(message, 'error');
+            return;
+        }
         const torrentId = magnetRes.data.id;
 
         if (State.settings.magnetAction === 'all') {
-            await API.post('/torrents/selectFiles/' + torrentId, { files: 'all' });
+            const selectRes = await API.post('/torrents/selectFiles/' + torrentId, { files: 'all' });
+            if (!selectRes.ok) {
+                const message = 'Magnet Error — ' + API.describeError(selectRes, 'Could not start torrent');
+                addToHistory({ type: 'error', msg: message, sourceUrl: magnet });
+                if (!State.queueProcessing) UI.showToast(message, 'error');
+                return;
+            }
             addToHistory({ type: 'success', name: 'Magnet Added', url: '#', size: 'Pending' });
             if (!State.queueProcessing) UI.showToast('Magnet Added Successfully!');
             finishMagnetAdd(callback);
@@ -2868,7 +2117,13 @@ const Config = {
         const infoRes = await API.get('/torrents/info/' + torrentId);
         if (!infoRes.ok || !infoRes.data || !infoRes.data.files) {
             // Fallback: select all
-            await API.post('/torrents/selectFiles/' + torrentId, { files: 'all' });
+            const selectRes = await API.post('/torrents/selectFiles/' + torrentId, { files: 'all' });
+            if (!selectRes.ok) {
+                const message = 'Magnet Error — ' + API.describeError(selectRes, 'Could not start torrent');
+                addToHistory({ type: 'error', msg: message, sourceUrl: magnet });
+                if (!State.queueProcessing) UI.showToast(message, 'error');
+                return;
+            }
             addToHistory({ type: 'success', name: 'Magnet Added', url: '#', size: 'Pending' });
             if (!State.queueProcessing) UI.showToast('Magnet Added!');
             finishMagnetAdd(callback);
@@ -2973,13 +2228,13 @@ const Config = {
                     await addMagnet(url);
                 } else {
                     await unrestrictLinkOrFolder(url, mode === 'queue', null, (finalUrl) => {
-                        if (mode === 'dl' && finalUrl) window.open(finalUrl, '_blank');
+                        if (mode === 'dl' && finalUrl) openRemoteUrl(finalUrl);
                     });
                 }
-                if (State.queueCancel) break;
                 completed++;
                 State.queueCompleted = completed;
                 UI.updateQueueProgress(completed, total);
+                if (State.queueCancel) break;
             }
         };
 
@@ -3032,7 +2287,10 @@ const Config = {
     // --- Export helpers ---
 
     function getExportUrls(scope) {
-        if (scope === 'local') return State.linkHistory.filter(h => h.type === 'success').map(h => h.url);
+        if (scope === 'local') return State.linkHistory
+            .filter(h => h.type === 'success')
+            .map(h => h.download || h.url)
+            .filter(isSafeRemoteUrl);
         if (scope === 'page') {
             return Array.from(document.querySelectorAll('.rd-page-chk:checked'))
                 .map(c => { const btn = document.querySelector('.rd-page-1click[data-url="' + CSS.escape(c.value) + '"]'); return btn ? btn.dataset.dlUrl : null; })
@@ -3065,8 +2323,14 @@ const Config = {
 
     function isValidHistoryItem(item) {
         if (!item || typeof item !== 'object' || !item.type) return false;
-        if (item.type === 'error') return typeof item.msg === 'string';
-        if (item.type === 'success') return typeof item.name === 'string' && !!(item.url || item.download);
+        if (item.type === 'error') {
+            return typeof item.msg === 'string' &&
+                (!item.sourceUrl || isSafeHistorySourceUrl(item.sourceUrl));
+        }
+        if (item.type === 'success') {
+            return typeof item.name === 'string' &&
+                isSafeRemoteUrl(item.download || item.url);
+        }
         return false;
     }
 
@@ -3127,6 +2391,18 @@ const Config = {
                 title = infoRes.data.filename || title;
             }
 
+            // Do not let a malformed API response leave the picker in a broken
+            // state (for example, an empty or partial `files` payload).
+            if (!Array.isArray(files)) {
+                UI.showToast('This torrent has no selectable files', 'error');
+                return;
+            }
+            files = files.filter((f) => f && f.id != null && typeof f.path === 'string');
+            if (files.length === 0) {
+                UI.showToast('This torrent has no selectable files', 'error');
+                return;
+            }
+
             if (State.settings.magnetAction !== 'manual' && State.settings.magnetAction !== 'video' && State.settings.magnetAction !== 'smart') {
                 this._showModal(torrentId, files, title, callback);
                 return;
@@ -3144,7 +2420,11 @@ const Config = {
                     if (videoExts.test(f.path) && f.bytes > maxSize) { maxSize = f.bytes; largestId = f.id; }
                 });
                 if (largestId) {
-                    await API.post('/torrents/selectFiles/' + torrentId, { files: String(largestId) });
+                    const selectRes = await API.post('/torrents/selectFiles/' + torrentId, { files: String(largestId) });
+                    if (!selectRes.ok) {
+                        UI.showToast(API.describeError(selectRes, 'Could not start torrent'), 'error');
+                        return;
+                    }
                     addToHistory({ type: 'success', name: 'Main Video Added', url: '#', size: formatBytes(maxSize) });
                     if (!State.queueProcessing) UI.showToast('Main Video Added!');
                     finishMagnetAdd(callback);
@@ -3162,7 +2442,11 @@ const Config = {
                         if (validFiles.length > 0) fileIds = validFiles.map((f) => f.id).join(',');
                     }
                 }
-                await API.post('/torrents/selectFiles/' + torrentId, { files: fileIds });
+                const selectRes = await API.post('/torrents/selectFiles/' + torrentId, { files: fileIds });
+                if (!selectRes.ok) {
+                    UI.showToast(API.describeError(selectRes, 'Could not start torrent'), 'error');
+                    return;
+                }
                 addToHistory({ type: 'success', name: title, url: '#', size: 'Pending' });
                 if (!State.queueProcessing) UI.showToast('Torrent started!');
                 finishMagnetAdd(callback);
@@ -3216,7 +2500,9 @@ const Config = {
 
             cancelBtn.addEventListener('click', () => {
                 modal.close();
-                API.del('/torrents/delete/' + torrentId);
+                API.del('/torrents/delete/' + torrentId).then((res) => {
+                    if (!res.ok) UI.showToast(API.describeError(res, 'Could not discard torrent'), 'error');
+                });
             });
 
             startBtn.addEventListener('click', async () => {
@@ -3225,7 +2511,18 @@ const Config = {
                     UI.showToast('Select at least one file', 'error');
                     return;
                 }
-                await API.post('/torrents/selectFiles/' + torrentId, { files: selectedIds.join(',') });
+                // Prevent a second click from submitting a duplicate request while
+                // the first one is still in flight.
+                startBtn.disabled = true;
+                const originalLabel = startBtn.textContent;
+                startBtn.textContent = 'Starting…';
+                const selectRes = await API.post('/torrents/selectFiles/' + torrentId, { files: selectedIds.join(',') });
+                if (!selectRes.ok) {
+                    UI.showToast(API.describeError(selectRes, 'Could not start torrent'), 'error');
+                    startBtn.disabled = false;
+                    startBtn.textContent = originalLabel;
+                    return;
+                }
                 addToHistory({ type: 'success', name: title, url: '#', size: selectedIds.length + ' files' });
                 UI.showToast('Torrent started with ' + selectedIds.length + ' files!');
                 modal.close();
@@ -3244,7 +2541,7 @@ const Config = {
         const endpoint = host ? '/torrents/addTorrent?host=' + encodeURIComponent(host) : '/torrents/addTorrent';
         const res = await API.upload(endpoint, file);
         if (!res.ok || !res.data || !res.data.id) {
-            UI.showToast('Upload failed: ' + (res.error || 'Unknown'), 'error');
+            UI.showToast(API.describeError(res, 'Upload failed'), 'error');
             return;
         }
         UI.showToast('Torrent uploaded — pick files');
@@ -3256,15 +2553,22 @@ const Config = {
             UI.showToast('Not a torrent URL', 'error');
             return;
         }
+        // This fetch uses the userscript manager's cross-origin privilege.
+        // Keep it to normal web URLs even if a page supplies a crafted link.
+        if (!isSafeRemoteUrl(url)) {
+            UI.showToast('Blocked an unsafe torrent URL', 'error');
+            return;
+        }
         UI.showToast('Fetching torrent…');
         return new Promise((resolve) => {
             GM_xmlhttpRequest({
                 method: 'GET',
                 url: url,
                 responseType: 'arraybuffer',
+                timeout: 30000,
                 onload: async (resp) => {
-                    if (resp.status >= 400) {
-                        UI.showToast('Could not fetch torrent (HTTP ' + resp.status + ')', 'error');
+                    if (!resp || resp.status < 200 || resp.status >= 300 || !resp.response) {
+                        UI.showToast('Could not fetch torrent' + (resp ? ' (HTTP ' + resp.status + ')' : ''), 'error');
                         resolve(false);
                         return;
                     }
@@ -3327,7 +2631,15 @@ const Subtitles = {
         const subs = [];
         for (const url of Array.isArray(links) ? links : []) {
             if (typeof url !== 'string') continue;
-            const name = decodeURIComponent(url.split('?')[0].split('/').pop() || '');
+            const encodedName = url.split('?')[0].split('/').pop() || '';
+            let name;
+            try {
+                name = decodeURIComponent(encodedName);
+            } catch (_) {
+                // A malformed percent escape in a remote filename should not
+                // abort detection of the rest of a torrent's subtitles.
+                name = encodedName;
+            }
             if (Subtitles.isSubtitleFile(name)) subs.push({ url: url, filename: name });
         }
         return subs;
@@ -3452,14 +2764,14 @@ const Subtitles = {
      * revokes them with the rest of the player's lifecycle.
      */
     async loadTrack(sub) {
-        if (!sub || !sub.url) return null;
+        if (!sub || !isSafeRemoteUrl(sub.url)) return null;
         const raw = await new Promise((resolve) => {
             try {
                 GM_xmlhttpRequest({
                     method: 'GET',
                     url: sub.url,
                     timeout: 15000,
-                    onload: (r) => resolve(r && r.responseText),
+                    onload: (r) => resolve(r && r.status >= 200 && r.status < 300 ? r.responseText : null),
                     onerror: () => resolve(null),
                     onabort: () => resolve(null),
                     ontimeout: () => resolve(null)
@@ -3653,7 +2965,7 @@ const Subtitles = {
                         const urls = State.linkHistory
                             .filter(h => h.type === 'success')
                             .map(h => h.download || h.url)
-                            .filter(u => u && u !== '#');
+                            .filter(isSafeRemoteUrl);
                         if (!urls.length) { UI.showToast('No URLs to copy', 'error'); return; }
                         UI.copyToClipboard(urls.join('\n'), e.currentTarget);
                         UI.showToast('Copied ' + urls.length + ' URL' + (urls.length === 1 ? '' : 's'));
@@ -3777,16 +3089,25 @@ const Subtitles = {
                 ];
                 return DOM.create('div', { className: 'rd-log-item error' }, content);
             }
+            // History is persisted and can be imported. Re-check URLs at the
+            // rendering boundary so a legacy/corrupt entry cannot execute a
+            // javascript: or data: URI when a user presses Download.
+            const downloadUrl = isSafeRemoteUrl(item.download) ? item.download : '';
+            const itemUrl = isSafeRemoteUrl(item.url) ? item.url : downloadUrl;
             const isMedia = /\.(mp4|mkv|avi|mov|mp3|flac|wav|jpg|png|webp)$/i.test(item.name || '');
-            const btns = [
-                DOM.create('button', { className: 'rd-action-btn', textContent: 'DL', onClick: () => window.open(item.url, '_blank') }),
-                DOM.create('button', { className: 'rd-action-btn rd-copy-btn', textContent: 'URL', dataset: { url: item.url }, onClick: () => UI.copyToClipboard(item.url) })
-            ];
-            if (isMedia) {
+            const btns = [];
+            if (itemUrl) {
+                btns.push(
+                    DOM.create('button', { className: 'rd-action-btn', textContent: 'DL', onClick: () => openRemoteUrl(itemUrl) }),
+                    DOM.create('button', { className: 'rd-action-btn rd-copy-btn', textContent: 'URL', dataset: { url: itemUrl }, onClick: () => UI.copyToClipboard(itemUrl) })
+                );
+            }
+            if (isMedia && (downloadUrl || itemUrl)) {
+                const playableUrl = downloadUrl || itemUrl;
                 btns.push(DOM.create('button', {
                     className: 'rd-action-btn rd-play-btn', textContent: 'Play',
-                    dataset: { url: item.download || item.url, name: item.name },
-                    onClick: () => playMediaUrl(item.download || item.url, item.name)
+                    dataset: { url: playableUrl, name: item.name },
+                    onClick: () => playMediaUrl(playableUrl, item.name)
                 }));
             }
             const row = DOM.create('div', { className: 'rd-log-item success' }, [
@@ -3796,14 +3117,14 @@ const Subtitles = {
                         DOM.create('span', { textContent: item.size || '' }),
                         DOM.create('span', { textContent: item.time || '' })
                     ]),
-                    DOM.create('div', { className: 'rd-btn-group' }, btns)
-                ])
+                    btns.length ? DOM.create('div', { className: 'rd-btn-group' }, btns) : null
+                ].filter(Boolean))
             ]);
-            if (item.url && item.url !== '#') {
-                row.addEventListener('dblclick', () => UI.copyToClipboard(item.url));
+            if (itemUrl) {
+                row.addEventListener('dblclick', () => UI.copyToClipboard(itemUrl));
                 addMobileLongPress(row, [
-                    { label: 'Copy URL', action: () => UI.copyToClipboard(item.url) },
-                    { label: 'Download', action: () => window.open(item.url, '_blank') }
+                    { label: 'Copy URL', action: () => UI.copyToClipboard(itemUrl) },
+                    { label: 'Download', action: () => openRemoteUrl(itemUrl) }
                 ]);
             }
             return row;
@@ -4041,6 +3362,7 @@ const Subtitles = {
 
     Tabs.Torrents = {
         _pollingInterval: null,
+        _fetchInFlight: null,
 
         render() {
             const area = document.getElementById('rd-content-area');
@@ -4300,8 +3622,20 @@ const Subtitles = {
 
         async _fetchTorrents(forceRender) {
             if (State.currentTab !== 'torrents') return;
+            // Avoid overlapping polls when the API is slower than the selected
+            // interval. The current request will still refresh the visible list.
+            if (this._fetchInFlight) return this._fetchInFlight;
+            this._fetchInFlight = this._fetchTorrentsOnce(forceRender);
+            try {
+                return await this._fetchInFlight;
+            } finally {
+                this._fetchInFlight = null;
+            }
+        },
+
+        async _fetchTorrentsOnce(forceRender) {
             const { ok, data } = await API.get('/torrents');
-            if (!ok || !data) {
+            if (!ok || !Array.isArray(data)) {
                 loadOfflineData('rd_cached_torrents', 'cachedTorrents');
                 this.refresh();
                 return;
@@ -4357,18 +3691,27 @@ const Subtitles = {
             const limit = parseInt(State.settings.cloudLimit, 10) || 100;
             if (reset) State.cloudPage = 1;
             const page = State.cloudPage || 1;
-            const { ok, data, error } = await API.getDownloadsPage(limit, page);
+            const res = await API.getDownloadsPage(limit, page);
+            const { ok, data } = res;
             if (State.currentTab !== Config.TAB_KEYS.CLOUD) return;
             if (!ok) {
                 if (loadOfflineData('rd_cached_cloud', 'cachedCloud')) {
                     this._renderBase();
                 } else {
                     const area = document.getElementById('rd-content-area');
-                    if (area) { DOM.clear(area); area.append(DOM.create('div', { style: 'padding:16px; color:var(--rd-danger);', textContent: 'Error: ' + error })); }
+                    if (area) { DOM.clear(area); area.append(DOM.create('div', { style: 'padding:16px; color:var(--rd-danger);', textContent: 'Error: ' + API.describeError(res, 'Could not load cloud items') })); }
                 }
                 return;
             }
-            const batch = data || [];
+            // A successful HTTP response is not enough: this endpoint is a
+            // paginated list and rendering an object/null as a list would
+            // otherwise throw and leave the dashboard on its loading state.
+            if (!Array.isArray(data)) {
+                const area = document.getElementById('rd-content-area');
+                if (area) { DOM.clear(area); area.append(DOM.create('div', { style: 'padding:16px; color:var(--rd-danger);', textContent: 'Error: ' + API.describeError(API._error('parse', 'Invalid cloud response'), 'Could not load cloud items') })); }
+                return;
+            }
+            const batch = data;
             if (reset || page === 1) {
                 State.cachedCloud = batch;
             } else {
@@ -4939,14 +4282,24 @@ const Subtitles = {
                 reader.onload = () => {
                     try {
                         const data = JSON.parse(reader.result);
-                        if (!data.settings) throw new Error('Invalid format');
+                        if (!data || typeof data !== 'object' || Array.isArray(data) ||
+                            !data.settings || typeof data.settings !== 'object' || Array.isArray(data.settings)) {
+                            throw new Error('Invalid format');
+                        }
                         if (!confirm('Import these settings? This will overwrite your current settings.')) return;
                         // Validate and apply
                         for (const key of Object.keys(Config.defaultSettings)) {
-                            if (data.settings.hasOwnProperty(key)) State.settings[key] = data.settings[key];
+                            if (!Object.prototype.hasOwnProperty.call(data.settings, key)) continue;
+                            // Only restore values with the same primitive type
+                            // as the shipped default. This prevents a corrupt
+                            // backup from poisoning settings read as strings
+                            // and booleans throughout the UI.
+                            if (typeof data.settings[key] === typeof Config.defaultSettings[key]) {
+                                State.settings[key] = data.settings[key];
+                            }
                         }
                         saveSettings();
-                        if (data.apiKey) Config.saveKey(data.apiKey);
+                        if (typeof data.apiKey === 'string' && data.apiKey) Config.saveKey(data.apiKey);
                         UI.showToast('Settings Imported!');
                         setTimeout(() => location.reload(), 800);
                     } catch(e) {
@@ -4965,24 +4318,62 @@ const Scanner = {
     _scanTimer: null,
     _pageRefreshTimer: null,
     _observer: null,
+    _navigationPoll: null,
+    _onNavigation: null,
+    _visibilityHandler: null,
+    _selectionChangeHandler: null,
+    _selectionClickHandler: null,
+    _selectionTimer: null,
+    _historyHooks: null,
     _linksScannedThisPass: 0,
     _HOST_RE: /^(?:https?|magnet):\/\/([^/]+)/i,
     _hostDlCheckToken: 0,
     _hostDlCheckUrl: '',
     _selectedHostDlUrl: null,
 
-    // Releases the MutationObserver. Currently a no-op at runtime (Tampermonkey
-    // owns the page lifecycle), but exposed for future HMR / SPA-unmount paths.
+    // Releases page-lifetime work installed by init(). This makes reinitializing
+    // the script safe in test harnesses and on pages that hot-reload it.
     destroy() {
         if (this._observer) {
             this._observer.disconnect();
             this._observer = null;
         }
         if (this._scanTimer) { clearTimeout(this._scanTimer); this._scanTimer = null; }
+        if (this._pageRefreshTimer) { clearTimeout(this._pageRefreshTimer); this._pageRefreshTimer = null; }
+        if (this._selectionTimer) { clearTimeout(this._selectionTimer); this._selectionTimer = null; }
+        if (State.cacheCheckTimer) { clearTimeout(State.cacheCheckTimer); State.cacheCheckTimer = null; }
+        if (this._navigationPoll) { clearInterval(this._navigationPoll); this._navigationPoll = null; }
+        if (this._onNavigation) {
+            window.removeEventListener('popstate', this._onNavigation);
+            window.removeEventListener('hashchange', this._onNavigation);
+            this._onNavigation = null;
+        }
+        if (this._visibilityHandler) {
+            document.removeEventListener('visibilitychange', this._visibilityHandler);
+            this._visibilityHandler = null;
+        }
+        if (this._selectionChangeHandler) {
+            document.removeEventListener('selectionchange', this._selectionChangeHandler);
+            this._selectionChangeHandler = null;
+        }
+        if (this._selectionClickHandler) {
+            document.removeEventListener('click', this._selectionClickHandler);
+            this._selectionClickHandler = null;
+        }
+        if (this._historyHooks) {
+            const { pushState, replaceState, wrappedPushState, wrappedReplaceState } = this._historyHooks;
+            // Do not clobber a later wrapper installed by the host page.
+            if (history.pushState === wrappedPushState) history.pushState = pushState;
+            if (history.replaceState === wrappedReplaceState) history.replaceState = replaceState;
+            this._historyHooks = null;
+        }
     },
 
     init() {
         if (!State.apiKey) return;
+        // init can be called again by a test harness or an SPA integration.
+        // Tear down the previous generation before registering replacements.
+        this.destroy();
 
         // Fetch hosts (parallel — independent calls, no data dependency)
         const useApiRegex = State.settings.useApiHostRegex;
@@ -5028,19 +4419,21 @@ const Scanner = {
         // paired with destroy() for symmetry. Currently never destroyed (Tampermonkey
         // owns the page lifecycle), but the ref is kept so a future HMR / SPA
         // route-switch path can disconnect without re-grepping — see HER-117.
-        this._observer = new MutationObserver(() => {
-            if (document.hidden) return;
-            clearTimeout(this._scanTimer);
-            this._scanTimer = setTimeout(() => this.scanPage(), 300);
-        });
+        this._observer = new MutationObserver((mutations) => this._handleMutations(mutations));
         if (document.body) {
-            this._observer.observe(document.body, { childList: true, subtree: true });
+            this._observer.observe(document.body, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ['href']
+            });
         }
 
         // SPA navigation detection — history monkey-patch can throw on
         // restricted / opaque origins; fall back to polling alone.
         State.lastUrl = location.href;
         const onNav = () => {
+            if (document.hidden) return;
             if (location.href === State.lastUrl) return;
             State.lastUrl = location.href;
             State.scannedLinksMap.clear();
@@ -5049,23 +4442,42 @@ const Scanner = {
             Scanner._selectedHostDlUrl = null;
             document.querySelectorAll('.rd-inline-icon').forEach(el => el.remove());
             document.querySelectorAll('.rd-processed').forEach(el => el.classList.remove('rd-processed'));
+            document.querySelectorAll('[data-rd-scanned]').forEach(el => el.removeAttribute('data-rd-scanned'));
             Scanner.removePageActionBar();
             UI.updateBadge(0);
             UI.updateFabVisibility();
             this.scanPage();
             this._updatePageActionBar();
         };
+        this._onNavigation = onNav;
         window.addEventListener('popstate', onNav);
         window.addEventListener('hashchange', onNav);
         try {
             const origPush = history.pushState;
             const origReplace = history.replaceState;
-            history.pushState = function() { origPush.apply(this, arguments); onNav(); };
-            history.replaceState = function() { origReplace.apply(this, arguments); onNav(); };
+            const wrappedPushState = function() { origPush.apply(this, arguments); onNav(); };
+            const wrappedReplaceState = function() { origReplace.apply(this, arguments); onNav(); };
+            history.pushState = wrappedPushState;
+            history.replaceState = wrappedReplaceState;
+            this._historyHooks = { pushState: origPush, replaceState: origReplace, wrappedPushState, wrappedReplaceState };
         } catch (e) {
             console.warn('[RD Suite] SPA history hooks unavailable:', e);
         }
-        setInterval(onNav, 2000);
+        this._navigationPoll = setInterval(onNav, 2000);
+
+        // Mutations received while hidden are intentionally ignored to avoid
+        // background DOM work. Catch up once on return instead of waiting for
+        // the next page mutation (which may never happen on static pages).
+        this._visibilityHandler = () => {
+            if (document.hidden) {
+                if (this._scanTimer) { clearTimeout(this._scanTimer); this._scanTimer = null; }
+                return;
+            }
+            onNav();
+            this.scanPage();
+            this._updatePageActionBar();
+        };
+        document.addEventListener('visibilitychange', this._visibilityHandler);
 
         // Initial scan
         this.scanPage();
@@ -5076,6 +4488,7 @@ const Scanner = {
     },
 
     scanPage() {
+        if (document.hidden) return;
         this._scanDocument(document);
         // Deep scan iframes if enabled
         if (State.settings.deepScan) {
@@ -5092,7 +4505,11 @@ const Scanner = {
         let newFound = false;
         const maxPerPass = Math.max(20, parseInt(State.settings.maxLinksPerScan, 10) || 150);
         this._linksScannedThisPass = 0;
-        const links = doc.querySelectorAll('a:not(.rd-processed)');
+        // Mark every inspected anchor, including irrelevant links. Previously
+        // a page with many ordinary navigation links re-scanned the same first
+        // `maxLinksPerScan` anchors after every mutation and could never reach
+        // a supported link later in the document.
+        const links = doc.querySelectorAll('a:not([data-rd-scanned])');
         let pageUrlNoHash = '';
         try {
             pageUrlNoHash = ((doc.defaultView || window).location.href || '').split('#')[0];
@@ -5101,6 +4518,7 @@ const Scanner = {
             if (this._linksScannedThisPass >= maxPerPass) break;
             const link = links[i];
             this._linksScannedThisPass++;
+            link.dataset.rdScanned = 'true';
 
             // Use the raw attribute — link.href resolves "#" to the current
             // page URL, which on host file pages matches /file/… and paints ⚡
@@ -5195,6 +4613,39 @@ const Scanner = {
                 this._pageRefreshTimer = setTimeout(() => Tabs.Page.refresh(), 400);
             }
         }
+        // Continue a capped pass in small slices. This both finds links beyond
+        // a large page's navigation chrome and yields between slices so the
+        // scanner does not monopolize the main thread.
+        if (this._linksScannedThisPass >= maxPerPass && links.length > this._linksScannedThisPass) {
+            this._scheduleScan(50);
+        }
+    },
+
+    _scheduleScan(delay = 300) {
+        if (document.hidden) return;
+        if (this._scanTimer) clearTimeout(this._scanTimer);
+        this._scanTimer = setTimeout(() => {
+            this._scanTimer = null;
+            if (!document.hidden) this.scanPage();
+        }, delay);
+    },
+
+    _handleMutations(mutations) {
+        if (document.hidden) return;
+        // SPAs commonly recycle anchors and update just href. Re-open an
+        // inspected anchor in that case so it can be classified against its
+        // new destination rather than remaining permanently skipped.
+        for (const mutation of mutations) {
+            if (mutation.type !== 'attributes' || mutation.attributeName !== 'href') continue;
+            const link = mutation.target;
+            if (link && link.tagName === 'A') {
+                link.removeAttribute('data-rd-scanned');
+                link.classList.remove('rd-processed');
+                const icon = link.nextElementSibling;
+                if (icon && icon.classList.contains('rd-inline-icon')) icon.remove();
+            }
+        }
+            this._scheduleScan(300);
     },
 
     /** Current page URL without hash fragment. */
@@ -5656,11 +5107,10 @@ const Scanner = {
     },
 
     _initSelectionTooltip() {
-        let selTimer;
-        document.addEventListener('selectionchange', () => {
+        this._selectionChangeHandler = () => {
             if (!State.apiKey) return;
-            clearTimeout(selTimer);
-            selTimer = setTimeout(() => {
+            clearTimeout(this._selectionTimer);
+            this._selectionTimer = setTimeout(() => {
             const sel = window.getSelection();
             const rawText = (sel.toString() || '').trim();
             const decoded = decodeBase64Heuristic(rawText);
@@ -5679,10 +5129,11 @@ const Scanner = {
                 selTooltip.classList.remove('show');
             }
             }, 150);
-        });
+        };
+        document.addEventListener('selectionchange', this._selectionChangeHandler);
 
         // Click handler for selection tooltip
-        document.addEventListener('click', (e) => {
+        this._selectionClickHandler = (e) => {
             const selTooltip = document.getElementById('rd-sel-tooltip');
             if (selTooltip && e.target.closest('#rd-sel-tooltip')) {
                 const content = selTooltip.dataset.content;
@@ -5691,7 +5142,8 @@ const Scanner = {
                     selTooltip.classList.remove('show');
                 }
             }
-        });
+        };
+        document.addEventListener('click', this._selectionClickHandler);
     }
 };
 
@@ -5703,9 +5155,11 @@ const Media = {
     _keyHandler: null,
     _dragMoveHandler: null,
     _dragUpHandler: null,
+    _sessionId: 0,
 
     open(url, filename, playlist = null, mode = 'direct', subtitles = null) {
         this.close();
+        const sessionId = ++this._sessionId;
 
         this._playlist = playlist;
         this._playlistIndex = 0;
@@ -5725,15 +5179,15 @@ const Media = {
         // Playlist prev/next
         if (playlist && playlist.length > 1) {
             controls.append(
-                DOM.create('span', { className: 'rd-media-btn', textContent: '\u23EE', title: 'Previous', onClick: () => this._playlistPrev() }),
-                DOM.create('span', { className: 'rd-media-btn', textContent: '\u23ED', title: 'Next', onClick: () => this._playlistNext() })
+                DOM.create('button', { type: 'button', className: 'rd-media-btn', textContent: '\u23EE', 'aria-label': 'Previous item', title: 'Previous', onClick: () => this._playlistPrev() }),
+                DOM.create('button', { type: 'button', className: 'rd-media-btn', textContent: '\u23ED', 'aria-label': 'Next item', title: 'Next', onClick: () => this._playlistNext() })
             );
         }
 
         // PiP button (video only)
         if (isVideo && document.pictureInPictureEnabled) {
-            controls.append(DOM.create('span', {
-                className: 'rd-media-btn', id: 'rd-media-pip', textContent: '\u23CF\uFE0F', title: 'PiP',
+            controls.append(DOM.create('button', {
+                type: 'button', className: 'rd-media-btn', id: 'rd-media-pip', textContent: '\u23CF\uFE0F', 'aria-label': 'Picture in picture', title: 'PiP',
                 onClick: async () => {
                     const vid = document.getElementById('rd-cinema-player');
                     if (!vid) return;
@@ -5745,8 +5199,8 @@ const Media = {
 
         // Subtitles toggle (video only, shown once tracks finish loading)
         const ccBtn = (isVideo && this._subtitles.length)
-            ? DOM.create('span', {
-                className: 'rd-media-btn', id: 'rd-media-cc', textContent: 'CC',
+            ? DOM.create('button', {
+                type: 'button', className: 'rd-media-btn', id: 'rd-media-cc', textContent: 'CC', 'aria-label': 'Toggle subtitles',
                 style: 'display:none; font-size:10px; font-weight:bold;',
                 onClick: () => this._cycleSubtitles(document.getElementById('rd-cinema-player'))
             })
@@ -5754,8 +5208,8 @@ const Media = {
         if (ccBtn) controls.append(ccBtn);
 
         // Fullscreen toggle
-        const maxBtn = DOM.create('span', {
-            className: 'rd-media-btn', id: 'rd-media-max', textContent: '\u{1F5D4}', title: 'Fullscreen',
+        const maxBtn = DOM.create('button', {
+            type: 'button', className: 'rd-media-btn', id: 'rd-media-max', textContent: '\u{1F5D4}', 'aria-label': 'Toggle fullscreen', title: 'Fullscreen',
             onClick: () => {
                 win.classList.toggle('rd-fullscreen');
                 maxBtn.textContent = win.classList.contains('rd-fullscreen') ? '\u{1F5D7}' : '\u{1F5D4}';
@@ -5764,8 +5218,8 @@ const Media = {
         controls.append(maxBtn);
 
         // Close button
-        controls.append(DOM.create('span', {
-            className: 'rd-media-btn', style: 'color:var(--rd-danger);', textContent: '\u2715', title: 'Close',
+        controls.append(DOM.create('button', {
+            type: 'button', className: 'rd-media-btn', style: 'color:var(--rd-danger);', textContent: '\u2715', 'aria-label': 'Close player', title: 'Close',
             onClick: () => this.close()
         }));
 
@@ -5794,7 +5248,7 @@ const Media = {
             video.autoplay = true;
             video.playsInline = true;
             // Restore volume
-            video.volume = parseFloat(GM_getValue('rd_volume', '1'));
+            video.volume = this._savedVolume();
             video.addEventListener('volumechange', () => GM_setValue('rd_volume', String(video.volume)));
             // Auto-advance playlist
             if (playlist && playlist.length > 1) {
@@ -5802,14 +5256,14 @@ const Media = {
             }
             win.append(video);
             // Sidecar subtitles (fetched async; CC button appears when ready)
-            if (this._subtitles.length) this._attachSubtitles(video);
+            if (this._subtitles.length) this._attachSubtitles(video, sessionId);
         } else if (isAudio) {
             const audioContainer = DOM.create('div', { style: 'display:flex; flex-direction:column; justify-content:center; align-items:center; height:calc(100% - 42px); background:var(--rd-bg-glass);' });
             audioContainer.append(DOM.create('div', { style: 'font-size:48px; margin-bottom:12px;', textContent: '\u{1F3B5}' }));
             const audio = DOM.create('audio', { src: url, style: 'width:80%;' });
             audio.controls = true;
             audio.autoplay = true;
-            audio.volume = parseFloat(GM_getValue('rd_volume', '1'));
+            audio.volume = this._savedVolume();
             audio.addEventListener('volumechange', () => GM_setValue('rd_volume', String(audio.volume)));
             audioContainer.append(audio);
             win.append(audioContainer);
@@ -5851,11 +5305,13 @@ const Media = {
 
     close() {
         const win = document.getElementById('rd-media-window');
-        if (!win) return;
+        // Invalidate pending subtitle loads even if another script removed the
+        // player node before we get here.
+        this._sessionId++;
         this._subtitles = [];
         // Pause media
-        const video = win.querySelector('video');
-        const audio = win.querySelector('audio');
+        const video = win && win.querySelector('video');
+        const audio = win && win.querySelector('audio');
         if (video) { video.pause(); video.removeAttribute('src'); video.load(); }
         if (audio) { audio.pause(); audio.removeAttribute('src'); audio.load(); }
         // Revoke object URLs
@@ -5866,7 +5322,12 @@ const Media = {
         // Remove drag handlers (avoid listener leak across media sessions)
         if (this._dragMoveHandler) { document.removeEventListener('mousemove', this._dragMoveHandler); this._dragMoveHandler = null; }
         if (this._dragUpHandler) { document.removeEventListener('mouseup', this._dragUpHandler); this._dragUpHandler = null; }
-        win.remove();
+        if (win) win.remove();
+    },
+
+    _savedVolume() {
+        const volume = Number.parseFloat(GM_getValue('rd_volume', '1'));
+        return Number.isFinite(volume) ? Math.max(0, Math.min(1, volume)) : 1;
     },
 
     _setupDrag(win, handle) {
@@ -5911,6 +5372,8 @@ const Media = {
     _setupKeyboard(win) {
         this._keyHandler = (e) => {
             if (!document.getElementById('rd-media-window')) return;
+            const target = e.target;
+            if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON)$/i.test(target.tagName))) return;
             const video = document.getElementById('rd-cinema-player');
             const audio = win.querySelector('audio');
             const media = video || audio;
@@ -5964,7 +5427,7 @@ const Media = {
     // --- Subtitles (v42.0) -------------------------------------------------
 
     /** Fetch + attach sidecar tracks; reveals the CC control when ready. */
-    async _attachSubtitles(video) {
+    async _attachSubtitles(video, sessionId) {
         if (!video || !this._subtitles.length) return;
         const pending = this._subtitles.slice();
         const loaded = [];
@@ -5973,7 +5436,16 @@ const Media = {
             if (track) loaded.push(track);
         }
         // Player may have been closed (or source changed) while fetching.
-        if (!video.isConnected || !document.getElementById('rd-media-window')) return;
+        if (sessionId !== this._sessionId || !video.isConnected || !document.getElementById('rd-media-window')) {
+            // loadTrack registers blob URLs before this continuation gets a
+            // chance to see a closed player, so clean up this stale batch.
+            for (const track of loaded) {
+                URL.revokeObjectURL(track.url);
+                const index = this._objectUrls.indexOf(track.url);
+                if (index >= 0) this._objectUrls.splice(index, 1);
+            }
+            return;
+        }
 
         for (const t of loaded) {
             const el = document.createElement('track');
@@ -6018,8 +5490,10 @@ const Media = {
             style: 'max-height:120px; overflow-y:auto; border-top:1px solid var(--rd-glass-border); background:var(--rd-bg-glass);'
         });
         playlist.forEach((item, idx) => {
-            panel.append(DOM.create('div', {
-                style: 'padding:6px 12px; font-size:11px; cursor:pointer; color:' + (idx === this._playlistIndex ? 'var(--rd-accent)' : 'var(--rd-text-secondary)') + '; border-bottom:1px solid var(--rd-glass-border);',
+            panel.append(DOM.create('button', {
+                type: 'button',
+                'aria-current': idx === this._playlistIndex ? 'true' : 'false',
+                style: 'padding:6px 12px; width:100%; text-align:left; font-family:inherit; background:transparent; border:0; font-size:11px; cursor:pointer; color:' + (idx === this._playlistIndex ? 'var(--rd-accent)' : 'var(--rd-text-secondary)') + '; border-bottom:1px solid var(--rd-glass-border);',
                 textContent: (idx + 1) + '. ' + item.filename,
                 onClick: () => this._playlistJump(idx)
             }));
@@ -6071,6 +5545,10 @@ const Media = {
     function addMobileSheetBehavior(container) {
         if (!State.isMobile) return;
 
+        // The dashboard container is reused each time it is opened. Remove
+        // listeners from the prior sheet before adding a new handle.
+        if (container._rdMobileSheetCleanup) container._rdMobileSheetCleanup();
+
         // Add grab handle
         const handle = DOM.create('div', {
             style: 'width:36px; height:4px; background:var(--rd-glass-border); border-radius:2px; margin:8px auto; flex-shrink:0;'
@@ -6083,15 +5561,15 @@ const Media = {
             startY = e.touches[0].clientY;
             isDragging = true;
         });
-        document.addEventListener('touchmove', (e) => {
+        const onMove = (e) => {
             if (!isDragging) return;
             currentY = e.touches[0].clientY;
             const diff = currentY - startY;
             if (diff > 0) {
                 container.style.transform = 'translateY(' + diff + 'px)';
             }
-        });
-        document.addEventListener('touchend', () => {
+        };
+        const onEnd = () => {
             if (!isDragging) return;
             isDragging = false;
             const diff = currentY - startY;
@@ -6099,7 +5577,14 @@ const Media = {
                 UI.toggleDashboard(false);
             }
             container.style.transform = '';
-        });
+        };
+        document.addEventListener('touchmove', onMove);
+        document.addEventListener('touchend', onEnd);
+        container._rdMobileSheetCleanup = () => {
+            document.removeEventListener('touchmove', onMove);
+            document.removeEventListener('touchend', onEnd);
+            container._rdMobileSheetCleanup = null;
+        };
     }
 
     function addMobileLongPress(element, menuItems) {
@@ -6117,25 +5602,33 @@ const Media = {
 
     function showMobileContextMenu(x, y, items) {
         // Remove existing menu
-        document.querySelectorAll('.rd-mobile-context').forEach(el => el.remove());
+        if (showMobileContextMenu._close) showMobileContextMenu._close();
+        const close = () => {
+            menu.remove();
+            document.removeEventListener('touchstart', onOutside);
+            showMobileContextMenu._close = null;
+        };
         const menu = DOM.create('div', {
+            role: 'menu',
             className: 'rd-mobile-context',
             style: 'position:fixed; z-index:9999999; background:var(--rd-bg-glass); backdrop-filter:var(--rd-glass-blur); border:1px solid var(--rd-glass-border); border-radius:var(--rd-radius-md); box-shadow:var(--rd-shadow); padding:4px; min-width:160px; left:' + x + 'px; top:' + y + 'px;'
         });
         for (const item of items) {
-            menu.append(DOM.create('div', {
+            menu.append(DOM.create('button', {
+                type: 'button', role: 'menuitem',
                 style: 'padding:10px 14px; font-size:13px; font-weight:500; color:var(--rd-text-primary); cursor:pointer; border-radius:var(--rd-radius-xs);',
                 textContent: item.label,
-                onClick: () => { menu.remove(); item.action(); },
-                onTouchend: () => { menu.remove(); item.action(); }
+                onClick: () => { close(); item.action(); }
             }));
         }
         document.body.append(menu);
         // Close on tap outside
+        const onOutside = (e) => {
+            if (!e.target.closest('.rd-mobile-context')) close();
+        };
+        showMobileContextMenu._close = close;
         setTimeout(() => {
-            document.addEventListener('touchstart', function handler(e) {
-                if (!e.target.closest('.rd-mobile-context')) { menu.remove(); document.removeEventListener('touchstart', handler); }
-            });
+            if (showMobileContextMenu._close === close) document.addEventListener('touchstart', onOutside);
         }, 10);
     }
 

@@ -60,17 +60,22 @@ Built-in patterns for 1fichier, Rapidgator, Mega, MediaFire, Google Drive, YouTu
 
 ```bash
 npm install
-npm run split    # split monolith into src/modules/ (after editing RealDebrid v37.js)
 npm run build    # bundle src/ → dist/real-debrid-suite.user.js
 npm run lint     # ESLint
 npm test         # Vitest
+npm audit --audit-level=high  # reject high/critical dependency advisories
 ```
 
 Source modules live in `src/`. The bundled output in `dist/` is what users install.
+`npm run split` is a legacy migration tool that overwrites modular source from a
+monolith; do not run it during normal development.
 
 ### CI / GitHub Actions
 
-Pull requests run [`.github/workflows/ci.yml`](.github/workflows/ci.yml): `npm ci`, lint, test, and build. Run the same commands locally before pushing.
+The repository includes a [CI workflow](.github/workflows/ci.yml) for `npm ci`,
+the high/critical audit gate, lint, test, build, and generated-bundle freshness.
+GitHub Actions are currently disabled at the repository-settings level, so run
+the checks locally before pushing.
 
 ## Changelog
 

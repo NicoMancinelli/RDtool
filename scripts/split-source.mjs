@@ -22,25 +22,36 @@ const lines = src.split('\n');
 
 // Userscript header (// ==UserScript== block)
 const headerEnd = lines.findIndex((l, i) => i > 0 && l.trim() === '// ==/UserScript==');
+if (headerEnd === -1) {
+    console.error('Could not find a complete userscript header.');
+    process.exit(1);
+}
 const header = lines.slice(0, headerEnd + 1).join('\n');
 
-// Extract CSS from GM_addStyle(`...`)
-const styleMatch = src.match(/GM_addStyle\(`([\s\S]*?)`\);/);
-if (!styleMatch) {
+// Extract CSS from GM_addStyle(...). New builds use a JSON string so arbitrary
+// CSS cannot terminate the generated JavaScript string; retain the legacy
+// template-literal parser for old releases.
+const legacyStyleMatch = src.match(/GM_addStyle\(`([\s\S]*?)`\);/);
+const jsonStyleMatch = src.match(/GM_addStyle\(("(?:\\.|[^"\\])*")\);/);
+if (!legacyStyleMatch && !jsonStyleMatch) {
     console.error('Could not find GM_addStyle block.');
     process.exit(1);
 }
-const css = styleMatch[1];
+const css = legacyStyleMatch ? legacyStyleMatch[1] : JSON.parse(jsonStyleMatch[1]);
 
 // Body inside IIFE (exclude outer wrapper)
 const iifeStart = lines.findIndex((l) => l.includes("(function()"));
 const iifeEnd = lines.lastIndexOf('})();');
+if (iifeStart === -1 || iifeEnd <= iifeStart) {
+    console.error('Could not find a complete userscript IIFE.');
+    process.exit(1);
+}
 let body = lines.slice(iifeStart + 1, iifeEnd).join('\n');
 // Remove 'use strict' line
 body = body.replace(/^\s*'use strict';\s*\n/, '');
 
 // Remove GM_addStyle block from body — replaced by styles.js module
-body = body.replace(/\/\/ --- Step 1: CSS via GM_addStyle ---[\s\S]*?`\);\s*\n/, '');
+body = body.replace(/\/\/ --- Step 1: CSS via GM_addStyle ---[\s\S]*?GM_addStyle\((?:`[\s\S]*?`|"(?:\\.|[^"\\])*")\);\s*\n/, '');
 
 const sections = [
     { file: '01-config.js', start: '// Config Module', end: '// State Module' },
@@ -70,11 +81,24 @@ const modulesDir = join(root, 'src', 'modules');
 const srcDir = join(root, 'src');
 mkdirSync(modulesDir, { recursive: true });
 
+// Validate every extraction before touching the modular source. This command
+// is intentionally destructive when it succeeds, but an old or malformed
+// monolith must never leave the project half-split.
+let chunks;
+try {
+    chunks = sections.map(({ file, start, end }) => ({
+        file,
+        chunk: extractBetween(body, start, end)
+    }));
+} catch (error) {
+    console.error(`Could not split ${inputPath}: ${error.message}`);
+    process.exit(1);
+}
+
 writeFileSync(join(srcDir, 'userscript-header.txt'), header);
 writeFileSync(join(srcDir, 'styles.css'), css.trim());
 
-for (const { file, start, end } of sections) {
-    const chunk = extractBetween(body, start, end);
+for (const { file, chunk } of chunks) {
     writeFileSync(join(modulesDir, file), chunk + '\n');
 }
 

@@ -105,14 +105,25 @@
                 if (e.key === 'Escape') {
                     // Cascade: modal -> fullscreen -> media -> dashboard
                     const modal = document.querySelector('.rd-modal-overlay');
-                    if (modal) { modal.remove(); return; }
+                    if (modal) {
+                        if (typeof modal._rdClose === 'function') modal._rdClose();
+                        else modal.remove();
+                        return;
+                    }
                     const fullscreen = document.querySelector('#rd-media-window.rd-fullscreen');
                     if (fullscreen) { fullscreen.classList.remove('rd-fullscreen'); return; }
                     const media = document.querySelector('#rd-media-window');
-                    if (media) { media.remove(); return; }
+                    // Media.close() also unregisters document-level drag and
+                    // keyboard listeners and revokes subtitle object URLs.
+                    // Removing the node directly leaves those resources alive.
+                    if (media) {
+                        if (typeof Media !== 'undefined' && Media.close) Media.close();
+                        else media.remove();
+                        return;
+                    }
                     if (State.isExpanded) { UI.toggleDashboard(false); return; }
                 }
-                if (Config.matchesShortcut(e, State.settings.toggleShortcut)) {
+                if (!isTypingInField(e.target) && Config.matchesShortcut(e, State.settings.toggleShortcut)) {
                     e.preventDefault();
                     UI.toggleDashboard(!State.isExpanded);
                 }
@@ -126,10 +137,9 @@
             // Visibility change — pause/resume torrent polling
             UI._visibilityChangeHandler = () => {
                 if (document.hidden) {
-                    if (State.torrentRefreshInterval) {
-                        clearInterval(State.torrentRefreshInterval);
-                        State.torrentRefreshInterval = null;
-                    }
+                    // Torrent polling is owned by Tabs.Torrents, not State.
+                    // Stop the actual interval while the tab is backgrounded.
+                    if (Tabs.Torrents && Tabs.Torrents.stopPolling) Tabs.Torrents.stopPolling();
                 } else {
                     if (State.isExpanded && State.currentTab === Config.TAB_KEYS.TORRENTS && Tabs.Torrents && Tabs.Torrents.startPolling) {
                         Tabs.Torrents.startPolling();
@@ -188,11 +198,11 @@
                 id: 'rd-fab-queue-badge',
                 textContent: ''
             });
-            const fabAttrs = { className: fabClass, style: 'position:relative;' };
+            const fabAttrs = { className: fabClass, type: 'button', style: 'position:relative;', 'aria-label': 'Open RD Suite dashboard', 'aria-expanded': 'false' };
             if (!State.isMobile) {
                 fabAttrs.title = 'RD Suite (' + formatShortcut(State.settings.toggleShortcut) + ')';
             }
-            const fab = DOM.create('div', fabAttrs, [
+            const fab = DOM.create('button', fabAttrs, [
                 DOM.create('span', {}, [DOM.iconSvg('lightning')]),
                 badge,
                 queueBadge
@@ -215,8 +225,11 @@
             container.style.cssText = 'position:fixed;z-index:999999;top:50%;left:50%;transform:translate(-50%,-50%);';
 
             const input = DOM.create('input', {
-                type: 'text',
+                id: 'rd-api-key-input',
+                type: 'password',
                 placeholder: 'Paste your API key here...',
+                autocomplete: 'off',
+                'aria-describedby': 'rd-api-key-help',
                 className: 'rd-textarea',
                 style: 'height:auto;padding:10px;font-family:monospace;font-size:13px;'
             });
@@ -225,7 +238,8 @@
                 style: 'background:var(--rd-bg-base);border:1px solid var(--rd-glass-border);border-radius:var(--rd-radius-lg);padding:24px;width:340px;display:flex;flex-direction:column;gap:14px;box-shadow:var(--rd-shadow);'
             }, [
                 DOM.create('div', { style: 'font-size:16px;font-weight:bold;color:var(--rd-text-primary);', textContent: 'Setup Required' }),
-                DOM.create('div', { style: 'font-size:12px;color:var(--rd-text-secondary);line-height:1.5;', textContent: 'Enter your Real-Debrid API key to get started.' }),
+                DOM.create('label', { for: 'rd-api-key-input', style: 'font-size:12px;color:var(--rd-text-secondary);line-height:1.5;', textContent: 'Enter your Real-Debrid API key to get started.' }),
+                DOM.create('div', { id: 'rd-api-key-help', style: 'font-size:11px;color:var(--rd-text-secondary);', textContent: 'Your key is stored only in your userscript manager.' }),
                 input,
                 DOM.create('button', {
                     className: 'rd-input-btn primary',
@@ -281,7 +295,9 @@
             const tabsEl = document.querySelector('.rd-tabs');
             if (tabsEl) {
                 tabsEl.querySelectorAll('.rd-tab').forEach(tb => {
-                    tb.classList.toggle('active', tb.dataset.tab === key);
+                    const active = tb.dataset.tab === key;
+                    tb.classList.toggle('active', active);
+                    tb.setAttribute('aria-selected', String(active));
                 });
             }
 
@@ -403,9 +419,11 @@
                         style: 'margin:0;padding:2px 8px;font-size:12px;min-width:28px;',
                         onClick: () => UI.showShortcutsModal()
                     }),
-                    DOM.create('span', {
+                    DOM.create('button', {
+                        type: 'button',
                         textContent: '\u2715',
-                        style: 'cursor:pointer;color:var(--rd-text-secondary);font-size:16px;padding:4px 8px;',
+                        'aria-label': 'Close dashboard',
+                        style: 'cursor:pointer;color:var(--rd-text-secondary);font-size:16px;padding:4px 8px;background:none;border:0;',
                         className: 'rd-close-btn',
                         onClick: () => UI.toggleDashboard(false)
                     })
@@ -421,7 +439,7 @@
                 { key: Config.TAB_KEYS.SETTINGS, label: 'Settings' }
             ];
 
-            const tabs = DOM.create('div', { className: 'rd-tabs' });
+            const tabs = DOM.create('div', { className: 'rd-tabs', role: 'tablist', 'aria-label': 'RD Suite sections' });
             tabDefs.forEach(t => {
                 const tabChildren = [DOM.text(t.label)];
                 if (t.badge) {
@@ -432,9 +450,14 @@
                         style: 'color:var(--rd-accent);font-size:10px;'
                     }));
                 }
-                const tab = DOM.create('div', {
+                const isActive = State.currentTab === t.key;
+                const tab = DOM.create('button', {
+                    type: 'button',
                     className: 'rd-tab' + (State.currentTab === t.key ? ' active' : ''),
                     dataset: { tab: t.key },
+                    role: 'tab',
+                    'aria-selected': String(isActive),
+                    'aria-controls': 'rd-content-area',
                     onClick: () => UI.switchTab(t.key)
                 }, tabChildren);
                 tabs.appendChild(tab);
@@ -502,6 +525,8 @@
 
             const toast = DOM.create('div', {
                 className: 'rd-toast' + (type === 'error' ? ' error' : ''),
+                role: type === 'error' ? 'alert' : 'status',
+                'aria-live': type === 'error' ? 'assertive' : 'polite',
                 textContent: msg
             });
             toastContainer.appendChild(toast);
@@ -571,20 +596,24 @@
         },
 
         showModal(title, contentElements, footerElements) {
-            const closeBtn = DOM.create('span', {
+            const previousFocus = document.activeElement;
+            const titleId = 'rd-modal-title-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+            const closeBtn = DOM.create('button', {
+                type: 'button',
                 textContent: '\u2715',
-                style: 'cursor:pointer;color:var(--rd-text-secondary);font-size:16px;padding:4px;'
+                'aria-label': 'Close dialog',
+                style: 'cursor:pointer;color:var(--rd-text-secondary);font-size:16px;padding:4px;background:none;border:0;'
             });
 
             const modalHeader = DOM.create('div', { className: 'rd-modal-header' }, [
-                DOM.create('span', { textContent: title }),
+                DOM.create('span', { id: titleId, textContent: title }),
                 closeBtn
             ]);
 
             const modalContent = DOM.create('div', { className: 'rd-modal-content' }, contentElements || []);
             const modalFooter = DOM.create('div', { className: 'rd-modal-footer' }, footerElements || []);
 
-            const modal = DOM.create('div', { className: 'rd-modal' }, [
+            const modal = DOM.create('div', { className: 'rd-modal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId }, [
                 modalHeader,
                 modalContent,
                 modalFooter
@@ -595,7 +624,9 @@
             function close() {
                 if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
                 document.removeEventListener('keydown', escHandler);
+                if (previousFocus && previousFocus.isConnected && typeof previousFocus.focus === 'function') previousFocus.focus();
             }
+            overlay._rdClose = close;
 
             function escHandler(e) {
                 if (e.key === 'Escape') {
@@ -610,6 +641,8 @@
             document.addEventListener('keydown', escHandler);
 
             document.body.appendChild(overlay);
+            const initialFocus = modal.querySelector('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+            (initialFocus || modal).focus();
 
             return { overlay, modal, close };
         },

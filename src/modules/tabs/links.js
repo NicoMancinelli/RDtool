@@ -57,7 +57,7 @@
                         const urls = State.linkHistory
                             .filter(h => h.type === 'success')
                             .map(h => h.download || h.url)
-                            .filter(u => u && u !== '#');
+                            .filter(isSafeRemoteUrl);
                         if (!urls.length) { UI.showToast('No URLs to copy', 'error'); return; }
                         UI.copyToClipboard(urls.join('\n'), e.currentTarget);
                         UI.showToast('Copied ' + urls.length + ' URL' + (urls.length === 1 ? '' : 's'));
@@ -181,16 +181,25 @@
                 ];
                 return DOM.create('div', { className: 'rd-log-item error' }, content);
             }
+            // History is persisted and can be imported. Re-check URLs at the
+            // rendering boundary so a legacy/corrupt entry cannot execute a
+            // javascript: or data: URI when a user presses Download.
+            const downloadUrl = isSafeRemoteUrl(item.download) ? item.download : '';
+            const itemUrl = isSafeRemoteUrl(item.url) ? item.url : downloadUrl;
             const isMedia = /\.(mp4|mkv|avi|mov|mp3|flac|wav|jpg|png|webp)$/i.test(item.name || '');
-            const btns = [
-                DOM.create('button', { className: 'rd-action-btn', textContent: 'DL', onClick: () => window.open(item.url, '_blank') }),
-                DOM.create('button', { className: 'rd-action-btn rd-copy-btn', textContent: 'URL', dataset: { url: item.url }, onClick: () => UI.copyToClipboard(item.url) })
-            ];
-            if (isMedia) {
+            const btns = [];
+            if (itemUrl) {
+                btns.push(
+                    DOM.create('button', { className: 'rd-action-btn', textContent: 'DL', onClick: () => openRemoteUrl(itemUrl) }),
+                    DOM.create('button', { className: 'rd-action-btn rd-copy-btn', textContent: 'URL', dataset: { url: itemUrl }, onClick: () => UI.copyToClipboard(itemUrl) })
+                );
+            }
+            if (isMedia && (downloadUrl || itemUrl)) {
+                const playableUrl = downloadUrl || itemUrl;
                 btns.push(DOM.create('button', {
                     className: 'rd-action-btn rd-play-btn', textContent: 'Play',
-                    dataset: { url: item.download || item.url, name: item.name },
-                    onClick: () => playMediaUrl(item.download || item.url, item.name)
+                    dataset: { url: playableUrl, name: item.name },
+                    onClick: () => playMediaUrl(playableUrl, item.name)
                 }));
             }
             const row = DOM.create('div', { className: 'rd-log-item success' }, [
@@ -200,14 +209,14 @@
                         DOM.create('span', { textContent: item.size || '' }),
                         DOM.create('span', { textContent: item.time || '' })
                     ]),
-                    DOM.create('div', { className: 'rd-btn-group' }, btns)
-                ])
+                    btns.length ? DOM.create('div', { className: 'rd-btn-group' }, btns) : null
+                ].filter(Boolean))
             ]);
-            if (item.url && item.url !== '#') {
-                row.addEventListener('dblclick', () => UI.copyToClipboard(item.url));
+            if (itemUrl) {
+                row.addEventListener('dblclick', () => UI.copyToClipboard(itemUrl));
                 addMobileLongPress(row, [
-                    { label: 'Copy URL', action: () => UI.copyToClipboard(item.url) },
-                    { label: 'Download', action: () => window.open(item.url, '_blank') }
+                    { label: 'Copy URL', action: () => UI.copyToClipboard(itemUrl) },
+                    { label: 'Download', action: () => openRemoteUrl(itemUrl) }
                 ]);
             }
             return row;

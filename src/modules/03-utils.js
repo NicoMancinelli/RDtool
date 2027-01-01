@@ -9,7 +9,12 @@
     function migrateSettings(raw) {
         const settings = {};
         for (const key of Object.keys(Config.defaultSettings)) {
-            settings[key] = raw && Object.prototype.hasOwnProperty.call(raw, key) ? raw[key] : Config.defaultSettings[key];
+            const value = raw && Object.prototype.hasOwnProperty.call(raw, key) ? raw[key] : undefined;
+            // Settings are consumed as strings/booleans without defensive
+            // checks, so ignore stale or hand-edited wrong-type values.
+            settings[key] = typeof value === typeof Config.defaultSettings[key]
+                ? value
+                : Config.defaultSettings[key];
         }
         return settings;
     }
@@ -72,11 +77,41 @@
     }
 
     function formatBytes(bytes) {
-        if (!bytes || bytes === 0) return '0 B';
+        const value = Number(bytes);
+        if (!Number.isFinite(value) || value <= 0) return '0 B';
         const k = 1024;
         const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-        const i = Math.floor(Math.log(bytes) / Math.log(k));
-        return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+        const i = Math.min(sizes.length - 1, Math.floor(Math.log(value) / Math.log(k)));
+        return parseFloat((value / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+    }
+
+    // URLs from Real-Debrid and imported history eventually reach window.open,
+    // media elements, or privileged GM_xmlhttpRequest calls. Do not treat
+    // storage/import data as trusted: only ordinary web URLs are valid for
+    // those sinks. (Magnet URIs have a separate, submit-only path.)
+    function isSafeRemoteUrl(value) {
+        if (typeof value !== 'string') return false;
+        try {
+            const url = new URL(value);
+            return url.protocol === 'https:' || url.protocol === 'http:';
+        } catch (_) {
+            return false;
+        }
+    }
+
+    function isSafeHistorySourceUrl(value) {
+        return isSafeRemoteUrl(value) ||
+            (typeof value === 'string' && /^magnet:\?[^\s]+$/i.test(value));
+    }
+
+    function openRemoteUrl(value, target = '_blank') {
+        if (!isSafeRemoteUrl(value)) {
+            UI.showToast('Blocked an unsafe URL', 'error');
+            return null;
+        }
+        return target === '_blank'
+            ? window.open(value, target, 'noopener')
+            : window.open(value, target);
     }
 
     function decodeBase64Heuristic(text) {
@@ -121,20 +156,32 @@
     const Updates = {
         _fetchScript() {
             return new Promise((resolve) => {
-                GM_xmlhttpRequest({
-                    method: 'GET',
-                    url: Config.UPDATE_URL + '?t=' + Date.now(),
-                    onload: (resp) => {
-                        if (resp.status >= 400) {
-                            return resolve({ ok: false, error: 'HTTP ' + resp.status });
-                        }
-                        const version = parseUserscriptVersion(resp.responseText);
-                        if (!version) return resolve({ ok: false, error: 'Could not parse version' });
-                        resolve({ ok: true, version });
-                    },
-                    onerror: () => resolve({ ok: false, error: 'Network error' }),
-                    ontimeout: () => resolve({ ok: false, error: 'Request timed out' })
-                });
+                let settled = false;
+                const finish = (result) => {
+                    if (settled) return;
+                    settled = true;
+                    resolve(result);
+                };
+                try {
+                    GM_xmlhttpRequest({
+                        method: 'GET',
+                        url: Config.UPDATE_URL + '?t=' + Date.now(),
+                        timeout: 15000,
+                        onload: (resp) => {
+                            if (!resp || resp.status < 200 || resp.status >= 300) {
+                                return finish({ ok: false, error: 'HTTP ' + (resp ? resp.status : 0) });
+                            }
+                            const version = parseUserscriptVersion(resp.responseText);
+                            if (!version) return finish({ ok: false, error: 'Could not parse version' });
+                            finish({ ok: true, version });
+                        },
+                        onerror: () => finish({ ok: false, error: 'Network error' }),
+                        onabort: () => finish({ ok: false, error: 'Request cancelled' }),
+                        ontimeout: () => finish({ ok: false, error: 'Request timed out' })
+                    });
+                } catch (_) {
+                    finish({ ok: false, error: 'Could not start request' });
+                }
             });
         },
 

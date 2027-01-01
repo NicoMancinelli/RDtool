@@ -20,6 +20,9 @@
         //   server     5xx
         //   http       other >=400
         //   network    GM_xmlhttpRequest transport failure
+        //   timeout    GM_xmlhttpRequest exceeded its timeout
+        //   aborted    GM_xmlhttpRequest was cancelled by the browser/manager
+        //   stale      API key changed while this operation was queued
         //   parse      response was not JSON
         //   nokey      no API key configured at call time
         //   file       local FileReader failure before upload
@@ -44,6 +47,9 @@
                 server: 'Real-Debrid is temporarily unavailable — try again soon',
                 http: res && res.error ? String(res.error) : '',
                 network: 'Network error — check your connection',
+                timeout: 'Request timed out — check your connection and try again',
+                aborted: 'Request was cancelled',
+                stale: 'Request was cancelled because the API key changed',
                 parse: 'Unexpected response from Real-Debrid',
                 nokey: 'Add your Real-Debrid API key in Settings',
                 file: 'Could not read the selected file'
@@ -52,13 +58,22 @@
         },
 
         /** Shared GM_xmlhttpRequest onload/onerror pipeline for JSON endpoints. */
-        _responseHandler(resolve, retryFn) {
+        _responseHandler(resolve, retryFn, requestKey) {
             const finish = (result) => resolve(result);
             const onload = (resp) => {
-                const status = resp.status;
+                const status = Number(resp && resp.status) || 0;
+
+                // Some userscript managers report a failed connection through
+                // onload with a zero status instead of calling onerror.
+                if (status === 0) {
+                    return finish(API._error('network', 'Network Error'));
+                }
 
                 if (status === 401 || status === 403) {
-                    Config.clearKey();
+                    // An older request may finish after the user has replaced
+                    // their key. Never erase the newly saved credential for an
+                    // authentication response belonging to the old one.
+                    if (requestKey === undefined || State.apiKey === requestKey) Config.clearKey();
                     return finish(API._error('auth', 'Auth Error'));
                 }
 
@@ -91,7 +106,9 @@
             };
             return {
                 onload: onload,
-                onerror: () => finish(API._error('network', 'Network Error'))
+                onerror: () => finish(API._error('network', 'Network Error')),
+                ontimeout: () => finish(API._error('timeout', 'Request Timed Out')),
+                onabort: () => finish(API._error('aborted', 'Request Cancelled'))
             };
         },
 
@@ -118,12 +135,20 @@
             }
         },
 
-        request(method, endpoint, data, _retried) {
+        request(method, endpoint, data, _retried, _reuseSlot) {
             if (!State.apiKey) return Promise.resolve(API._error('nokey', 'No API Key'));
+            // Keep a request bound to the credential it was created with. A
+            // queued request must not silently run under an account selected
+            // later in the same tab.
+            const requestKey = State.apiKey;
 
-            return this._enqueue(() => new Promise((resolve) => {
+            const send = () => new Promise((resolve) => {
+                if (State.apiKey !== requestKey) {
+                    resolve(API._error('stale', 'API Key Changed'));
+                    return;
+                }
                 const url = this._BASE + endpoint;
-                const headers = { 'Authorization': 'Bearer ' + State.apiKey };
+                const headers = { 'Authorization': 'Bearer ' + requestKey };
                 let body = undefined;
 
                 if ((method === 'POST' || method === 'PUT') && data) {
@@ -133,17 +158,41 @@
 
                 const handlers = API._responseHandler(resolve, _retried
                     ? null
-                    : () => API.request(method, endpoint, data, true));
+                    // A retry belongs to this queued request. Re-enqueueing it
+                    // would deadlock at an API limit of one: this request waits
+                    // for its retry while still occupying the only queue slot.
+                    : () => API.requestWithKey(method, endpoint, data, requestKey, true, true), requestKey);
 
-                GM_xmlhttpRequest({
-                    method: method,
-                    url: url,
-                    headers: headers,
-                    data: body,
-                    onload: handlers.onload,
-                    onerror: handlers.onerror
-                });
-            }));
+                try {
+                    GM_xmlhttpRequest({
+                        method: method,
+                        url: url,
+                        headers: headers,
+                        data: body,
+                        timeout: 30000,
+                        onload: handlers.onload,
+                        onerror: handlers.onerror,
+                        ontimeout: handlers.ontimeout,
+                        onabort: handlers.onabort
+                    });
+                } catch (_) {
+                    handlers.onerror();
+                }
+            });
+
+            // Retries retain the slot already acquired by their original
+            // request, avoiding self-queue deadlocks while preserving normal
+            // rate limiting for every fresh request.
+            return _reuseSlot ? send() : this._enqueue(send);
+        },
+
+        // Internal retry entry point. It preserves the original key instead
+        // of accidentally retrying under a key saved during Retry-After.
+        requestWithKey(method, endpoint, data, requestKey, _retried, _reuseSlot) {
+            if (!requestKey || State.apiKey !== requestKey) return Promise.resolve(API._error('stale', 'API Key Changed'));
+            // request() snapshots State.apiKey. It is safe here because the
+            // equality check above guarantees it is the original credential.
+            return this.request(method, endpoint, data, _retried, _reuseSlot);
         },
 
         get(endpoint) {
@@ -222,13 +271,29 @@
             return this.get('/traffic/details');
         },
 
-        upload(endpoint, file, _retried) {
+        upload(endpoint, file, _retried, _reuseSlot) {
             if (!State.apiKey) return Promise.resolve(API._error('nokey', 'No API Key'));
+            const requestKey = State.apiKey;
 
-            return this._enqueue(() => new Promise((resolve) => {
-                const reader = new FileReader();
+            const send = () => new Promise((resolve) => {
+                if (State.apiKey !== requestKey) {
+                    resolve(API._error('stale', 'API Key Changed'));
+                    return;
+                }
+                let reader;
+                try {
+                    reader = new FileReader();
+                } catch (_) {
+                    resolve(API._error('file', 'File Read Error'));
+                    return;
+                }
                 reader.onload = () => {
+                    try {
                     const arrayBuffer = reader.result;
+                    if (!(arrayBuffer instanceof ArrayBuffer)) {
+                        resolve(API._error('file', 'File Read Error'));
+                        return;
+                    }
                     const uint8 = new Uint8Array(arrayBuffer);
                     const boundary = '----RDSuite' + Date.now().toString(36) + Math.random().toString(36).slice(2);
                     const encoder = new TextEncoder();
@@ -250,24 +315,45 @@
 
                     const handlers = API._responseHandler(resolve, _retried
                         ? null
-                        : () => API.upload(endpoint, file, true));
+                        : () => API.uploadWithKey(endpoint, file, requestKey, true, true), requestKey);
 
-                    GM_xmlhttpRequest({
-                        method: 'PUT',
-                        url: this._BASE + endpoint,
-                        headers: {
-                            'Authorization': 'Bearer ' + State.apiKey,
-                            'Content-Type': 'multipart/form-data; boundary=' + boundary
-                        },
-                        data: body.buffer,
-                        onload: handlers.onload,
-                        onerror: handlers.onerror
-                    });
+                    try {
+                        GM_xmlhttpRequest({
+                            method: 'PUT',
+                            url: this._BASE + endpoint,
+                            headers: {
+                                'Authorization': 'Bearer ' + requestKey,
+                                'Content-Type': 'multipart/form-data; boundary=' + boundary
+                            },
+                            data: body.buffer,
+                            timeout: 30000,
+                            onload: handlers.onload,
+                            onerror: handlers.onerror,
+                            ontimeout: handlers.ontimeout,
+                            onabort: handlers.onabort
+                        });
+                    } catch (_) {
+                        handlers.onerror();
+                    }
+                    } catch (_) {
+                        resolve(API._error('file', 'File Read Error'));
+                    }
                 };
                 reader.onerror = () => {
                     resolve(API._error('file', 'File Read Error'));
                 };
-                reader.readAsArrayBuffer(file);
-            }));
+                try {
+                    reader.readAsArrayBuffer(file);
+                } catch (_) {
+                    resolve(API._error('file', 'File Read Error'));
+                }
+            });
+
+            return _reuseSlot ? send() : this._enqueue(send);
+        },
+
+        uploadWithKey(endpoint, file, requestKey, _retried, _reuseSlot) {
+            if (!requestKey || State.apiKey !== requestKey) return Promise.resolve(API._error('stale', 'API Key Changed'));
+            return this.upload(endpoint, file, _retried, _reuseSlot);
         }
     };

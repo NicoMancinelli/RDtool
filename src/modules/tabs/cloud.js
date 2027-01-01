@@ -18,18 +18,27 @@
             const limit = parseInt(State.settings.cloudLimit, 10) || 100;
             if (reset) State.cloudPage = 1;
             const page = State.cloudPage || 1;
-            const { ok, data, error } = await API.getDownloadsPage(limit, page);
+            const res = await API.getDownloadsPage(limit, page);
+            const { ok, data } = res;
             if (State.currentTab !== Config.TAB_KEYS.CLOUD) return;
             if (!ok) {
                 if (loadOfflineData('rd_cached_cloud', 'cachedCloud')) {
                     this._renderBase();
                 } else {
                     const area = document.getElementById('rd-content-area');
-                    if (area) { DOM.clear(area); area.append(DOM.create('div', { style: 'padding:16px; color:var(--rd-danger);', textContent: 'Error: ' + error })); }
+                    if (area) { DOM.clear(area); area.append(DOM.create('div', { style: 'padding:16px; color:var(--rd-danger);', textContent: 'Error: ' + API.describeError(res, 'Could not load cloud items') })); }
                 }
                 return;
             }
-            const batch = data || [];
+            // A successful HTTP response is not enough: this endpoint is a
+            // paginated list and rendering an object/null as a list would
+            // otherwise throw and leave the dashboard on its loading state.
+            if (!Array.isArray(data)) {
+                const area = document.getElementById('rd-content-area');
+                if (area) { DOM.clear(area); area.append(DOM.create('div', { style: 'padding:16px; color:var(--rd-danger);', textContent: 'Error: ' + API.describeError(API._error('parse', 'Invalid cloud response'), 'Could not load cloud items') })); }
+                return;
+            }
+            const batch = data;
             if (reset || page === 1) {
                 State.cachedCloud = batch;
             } else {

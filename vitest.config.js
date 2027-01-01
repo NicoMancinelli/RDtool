@@ -9,14 +9,9 @@ import { defineConfig } from 'vitest/config';
 // per-test setup. See tests/media-jsdom.test.mjs for the first such test.
 export default defineConfig({
     test: {
-        environment: 'node',
-        // Match Media-related tests to jsdom by glob so existing media-drag-
-        // cleanup.test.mjs (stub-based) stays on the default `node` env. New
-        // DOM-touching tests can either add the directive or use this glob.
-        environmentMatchGlobs: [
-            ['tests/media-jsdom*.test.mjs', 'jsdom'],
-            ['tests/ui-jsdom*.test.mjs', 'jsdom'],
-            ['tests/init-jsdom*.test.mjs', 'jsdom']
-        ]
+        // DOM tests declare `// @vitest-environment jsdom` in the test file.
+        // Keep the default node environment fast and avoid Vitest's deprecated
+        // environmentMatchGlobs configuration.
+        environment: 'node'
     }
 });

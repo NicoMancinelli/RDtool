@@ -34,9 +34,12 @@
             return cached.url;
         }
 
-        const res = await API.post('/unrestrict/link', { link: url });
-        if (!res.ok) {
-            addToHistory({ type: 'error', msg: API.describeError(res, 'Unrestrict failed'), sourceUrl: url });
+        let res = await API.post('/unrestrict/link', { link: url });
+        if (!res.ok || !res.data || typeof res.data.download !== 'string' || !res.data.download) {
+            if (res.ok) res = API._error('parse', 'Missing download URL');
+            const message = API.describeError(res, 'Unrestrict failed');
+            addToHistory({ type: 'error', msg: message, sourceUrl: url });
+            if (!silent) UI.showToast(message, 'error');
             return null;
         }
         const dlUrl = res.data.download;
@@ -56,13 +59,13 @@
     }
 
     function applyDefaultAction(url) {
-        if (State.settings.defaultAction === 'dl') window.open(url, '_blank');
+        if (State.settings.defaultAction === 'dl') openRemoteUrl(url);
         else if (State.settings.defaultAction === 'copy') UI.copyToClipboard(url);
     }
 
     async function unrestrictLinkOrFolder(url, silent = false, filter = null, callback = null) {
         const res = await API.post('/unrestrict/link', { link: url });
-        if (res.ok && res.data && res.data.download) {
+        if (res.ok && res.data && typeof res.data.download === 'string' && res.data.download) {
             const dlUrl = res.data.download;
             addToHistory({
                 type: 'success', name: res.data.filename,
@@ -78,16 +81,21 @@
         if (folderRes.ok && Array.isArray(folderRes.data)) {
             let firstUrl = null;
             for (const childUrl of folderRes.data) {
+                if (typeof childUrl !== 'string' || !childUrl) continue;
                 if (filter && !filter.test(childUrl)) continue;
                 const childDl = await unrestrictLink(childUrl, silent);
                 if (!firstUrl && childDl) firstUrl = childDl;
             }
-            if (callback && firstUrl) callback(firstUrl);
-            return firstUrl;
+            if (firstUrl) {
+                if (callback) callback(firstUrl);
+                return firstUrl;
+            }
         }
         // Both endpoints failed — the direct-link attempt carries the
         // meaningful diagnosis (the folder fallback is just a retry shape).
-        addToHistory({ type: 'error', msg: API.describeError(res, 'Could not unrestrict this link'), sourceUrl: url });
+        const message = API.describeError(res, 'Could not unrestrict this link');
+        addToHistory({ type: 'error', msg: message, sourceUrl: url });
+        if (!silent) UI.showToast(message, 'error');
         if (callback) callback(null);
         return null;
     }
@@ -116,30 +124,37 @@
     // --- CRUD functions ---
 
     async function deleteTorrent(id) {
-        const { ok } = await API.del('/torrents/delete/' + id);
-        if (ok) {
+        const res = await API.del('/torrents/delete/' + id);
+        if (res.ok) {
             State.cachedTorrents = State.cachedTorrents.filter(t => t.id !== id);
             if (State.currentTab === Config.TAB_KEYS.TORRENTS) Tabs.Torrents.refresh();
             UI.showToast('Torrent deleted');
+        } else {
+            UI.showToast(API.describeError(res, 'Could not delete torrent'), 'error');
         }
     }
 
     async function deleteCloudItem(id) {
-        const { ok } = await API.del('/downloads/delete/' + id);
-        if (ok) {
+        const res = await API.del('/downloads/delete/' + id);
+        if (res.ok) {
             State.cachedCloud = State.cachedCloud.filter(c => c.id !== id);
             if (State.currentTab === Config.TAB_KEYS.CLOUD) Tabs.Cloud.refresh();
             UI.showToast('Removed from cloud');
+        } else {
+            UI.showToast(API.describeError(res, 'Could not remove cloud item'), 'error');
         }
     }
 
     async function cleanupTorrents() {
         const dead = State.cachedTorrents.filter(t => t.status === 'dead' || t.status === 'error');
         if (dead.length === 0) return UI.showToast('Nothing to clean');
-        await Promise.all(dead.map(t => API.del('/torrents/delete/' + t.id)));
-        State.cachedTorrents = State.cachedTorrents.filter(t => t.status !== 'dead' && t.status !== 'error');
+        const results = await Promise.all(dead.map(t => API.del('/torrents/delete/' + t.id)));
+        const deletedIds = new Set(dead.filter((_, i) => results[i].ok).map(t => t.id));
+        State.cachedTorrents = State.cachedTorrents.filter(t => !deletedIds.has(t.id));
         if (State.currentTab === Config.TAB_KEYS.TORRENTS) Tabs.Torrents.refresh();
-        UI.showToast('Cleaned ' + dead.length + ' dead torrents');
+        const failed = results.length - deletedIds.size;
+        if (deletedIds.size) UI.showToast('Cleaned ' + deletedIds.size + ' dead torrents');
+        if (failed) UI.showToast(failed + ' torrent' + (failed === 1 ? '' : 's') + ' could not be deleted', 'error');
     }
 
     async function convertPoints() {
@@ -179,14 +194,29 @@
         const endpoint = host ? '/torrents/addMagnet?host=' + encodeURIComponent(host) : '/torrents/addMagnet';
         const magnetRes = await API.post(endpoint, { magnet: magnet });
         if (!magnetRes.ok) {
-            addToHistory({ type: 'error', msg: 'Magnet Error — ' + API.describeError(magnetRes, 'Magnet failed'), sourceUrl: magnet });
+            const message = 'Magnet Error — ' + API.describeError(magnetRes, 'Magnet failed');
+            addToHistory({ type: 'error', msg: message, sourceUrl: magnet });
+            if (!State.queueProcessing) UI.showToast(message, 'error');
             return;
         }
 
+        if (!magnetRes.data || (typeof magnetRes.data.id !== 'string' && typeof magnetRes.data.id !== 'number') || magnetRes.data.id === '') {
+            const invalidRes = API._error('parse', 'Missing torrent ID');
+            const message = 'Magnet Error — ' + API.describeError(invalidRes, 'Magnet failed');
+            addToHistory({ type: 'error', msg: message, sourceUrl: magnet });
+            if (!State.queueProcessing) UI.showToast(message, 'error');
+            return;
+        }
         const torrentId = magnetRes.data.id;
 
         if (State.settings.magnetAction === 'all') {
-            await API.post('/torrents/selectFiles/' + torrentId, { files: 'all' });
+            const selectRes = await API.post('/torrents/selectFiles/' + torrentId, { files: 'all' });
+            if (!selectRes.ok) {
+                const message = 'Magnet Error — ' + API.describeError(selectRes, 'Could not start torrent');
+                addToHistory({ type: 'error', msg: message, sourceUrl: magnet });
+                if (!State.queueProcessing) UI.showToast(message, 'error');
+                return;
+            }
             addToHistory({ type: 'success', name: 'Magnet Added', url: '#', size: 'Pending' });
             if (!State.queueProcessing) UI.showToast('Magnet Added Successfully!');
             finishMagnetAdd(callback);
@@ -197,7 +227,13 @@
         const infoRes = await API.get('/torrents/info/' + torrentId);
         if (!infoRes.ok || !infoRes.data || !infoRes.data.files) {
             // Fallback: select all
-            await API.post('/torrents/selectFiles/' + torrentId, { files: 'all' });
+            const selectRes = await API.post('/torrents/selectFiles/' + torrentId, { files: 'all' });
+            if (!selectRes.ok) {
+                const message = 'Magnet Error — ' + API.describeError(selectRes, 'Could not start torrent');
+                addToHistory({ type: 'error', msg: message, sourceUrl: magnet });
+                if (!State.queueProcessing) UI.showToast(message, 'error');
+                return;
+            }
             addToHistory({ type: 'success', name: 'Magnet Added', url: '#', size: 'Pending' });
             if (!State.queueProcessing) UI.showToast('Magnet Added!');
             finishMagnetAdd(callback);
@@ -302,13 +338,13 @@
                     await addMagnet(url);
                 } else {
                     await unrestrictLinkOrFolder(url, mode === 'queue', null, (finalUrl) => {
-                        if (mode === 'dl' && finalUrl) window.open(finalUrl, '_blank');
+                        if (mode === 'dl' && finalUrl) openRemoteUrl(finalUrl);
                     });
                 }
-                if (State.queueCancel) break;
                 completed++;
                 State.queueCompleted = completed;
                 UI.updateQueueProgress(completed, total);
+                if (State.queueCancel) break;
             }
         };
 
@@ -361,7 +397,10 @@
     // --- Export helpers ---
 
     function getExportUrls(scope) {
-        if (scope === 'local') return State.linkHistory.filter(h => h.type === 'success').map(h => h.url);
+        if (scope === 'local') return State.linkHistory
+            .filter(h => h.type === 'success')
+            .map(h => h.download || h.url)
+            .filter(isSafeRemoteUrl);
         if (scope === 'page') {
             return Array.from(document.querySelectorAll('.rd-page-chk:checked'))
                 .map(c => { const btn = document.querySelector('.rd-page-1click[data-url="' + CSS.escape(c.value) + '"]'); return btn ? btn.dataset.dlUrl : null; })
@@ -394,8 +433,14 @@
 
     function isValidHistoryItem(item) {
         if (!item || typeof item !== 'object' || !item.type) return false;
-        if (item.type === 'error') return typeof item.msg === 'string';
-        if (item.type === 'success') return typeof item.name === 'string' && !!(item.url || item.download);
+        if (item.type === 'error') {
+            return typeof item.msg === 'string' &&
+                (!item.sourceUrl || isSafeHistorySourceUrl(item.sourceUrl));
+        }
+        if (item.type === 'success') {
+            return typeof item.name === 'string' &&
+                isSafeRemoteUrl(item.download || item.url);
+        }
         return false;
     }
 

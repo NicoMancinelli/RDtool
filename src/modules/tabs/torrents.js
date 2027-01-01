@@ -1,5 +1,6 @@
     Tabs.Torrents = {
         _pollingInterval: null,
+        _fetchInFlight: null,
 
         render() {
             const area = document.getElementById('rd-content-area');
@@ -259,8 +260,20 @@
 
         async _fetchTorrents(forceRender) {
             if (State.currentTab !== 'torrents') return;
+            // Avoid overlapping polls when the API is slower than the selected
+            // interval. The current request will still refresh the visible list.
+            if (this._fetchInFlight) return this._fetchInFlight;
+            this._fetchInFlight = this._fetchTorrentsOnce(forceRender);
+            try {
+                return await this._fetchInFlight;
+            } finally {
+                this._fetchInFlight = null;
+            }
+        },
+
+        async _fetchTorrentsOnce(forceRender) {
             const { ok, data } = await API.get('/torrents');
-            if (!ok || !data) {
+            if (!ok || !Array.isArray(data)) {
                 loadOfflineData('rd_cached_torrents', 'cachedTorrents');
                 this.refresh();
                 return;

@@ -30,6 +30,14 @@ describe('Subtitles.pickSubtitleFiles', () => {
         expect(Subtitles.pickSubtitleFiles(null)).toEqual([]);
         expect(Subtitles.pickSubtitleFiles('nope')).toEqual([]);
     });
+
+    it('keeps scanning when a URL contains malformed percent encoding', () => {
+        const subs = Subtitles.pickSubtitleFiles([
+            'https://example.test/bad%ZZ.srt',
+            'https://example.test/good.en.srt'
+        ]);
+        expect(subs.map((sub) => sub.filename)).toEqual(['bad%ZZ.srt', 'good.en.srt']);
+    });
 });
 
 describe('Subtitles.guessLang', () => {

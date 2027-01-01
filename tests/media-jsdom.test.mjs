@@ -112,6 +112,9 @@ describe('Media.open / Media.close (jsdom)', () => {
         expect(video).toBeTruthy();
         expect(video.tagName).toBe('VIDEO');
         expect(video.src).toBe('https://example.com/movie.mp4');
+        expect(document.getElementById('rd-media-max').tagName).toBe('BUTTON');
+        expect(document.getElementById('rd-media-max').getAttribute('aria-label')).toBe('Toggle fullscreen');
+        expect(document.querySelector('.rd-media-controls button[aria-label="Close player"]')).toBeTruthy();
     });
 
     it('open() registers document listeners that close() releases', () => {
@@ -204,5 +207,16 @@ describe('Media.open / Media.close (jsdom)', () => {
         expect(win.querySelector('audio')).toBeNull();
         expect(win.querySelector('img')).toBeNull();
         expect(win.textContent).toContain('Format not natively supported');
+    });
+
+    it('playlist items are keyboard-accessible buttons and identify the active item', () => {
+        Media.open('https://example.com/a.mp4', 'a.mp4', [
+            { url: 'https://example.com/a.mp4', filename: 'a.mp4' },
+            { url: 'https://example.com/b.mp4', filename: 'b.mp4' }
+        ]);
+        const items = document.querySelectorAll('#rd-media-window button[aria-current]');
+        expect(items).toHaveLength(2);
+        expect(items[0].getAttribute('aria-current')).toBe('true');
+        expect(items[1].getAttribute('aria-current')).toBe('false');
     });
 });
